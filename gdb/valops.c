@@ -1037,20 +1037,45 @@ read_value_memory (struct value *val, LONGEST bit_offset,
   ULONGEST xfered_total = 0;
   struct gdbarch *arch = get_value_arch (val);
   int unit_size = gdbarch_addressable_memory_unit_size (arch);
+#ifdef PTG_PPU_GDB
+  bool big_endian = type_byte_order (value_type (val)) == BFD_ENDIAN_BIG;
+  enum target_object object;
+  size_t extended_length
+    = length + (bit_offset + HOST_CHAR_BIT - 1) / HOST_CHAR_BIT;
+  gdb_byte *buffer_ptr = buffer;
+  gdb::byte_vector temp_buffer;
+
+  if (bit_offset)
+    {
+      temp_buffer.resize (extended_length);
+      buffer_ptr = temp_buffer.data ();
+    }
+
+  object = stack ? TARGET_OBJECT_STACK_MEMORY : TARGET_OBJECT_MEMORY;
+
+  while (xfered_total < extended_length)
+#else
   enum target_object object;
 
   object = stack ? TARGET_OBJECT_STACK_MEMORY : TARGET_OBJECT_MEMORY;
 
   while (xfered_total < length)
+#endif
     {
       enum target_xfer_status status;
       ULONGEST xfered_partial;
 
       status = target_xfer_partial (current_inferior ()->top_target (),
 				    object, NULL,
+#ifdef PTG_PPU_GDB
+				    buffer_ptr + xfered_total * unit_size, NULL,
+				    memaddr + xfered_total,
+				    extended_length - xfered_total,
+#else
 				    buffer + xfered_total * unit_size, NULL,
 				    memaddr + xfered_total,
 				    length - xfered_total,
+#endif
 				    &xfered_partial);
 
       if (status == TARGET_XFER_OK)
@@ -1067,6 +1092,12 @@ read_value_memory (struct value *val, LONGEST bit_offset,
       xfered_total += xfered_partial;
       QUIT;
     }
+#ifdef PTG_PPU_GDB
+
+  if (bit_offset)
+    copy_bitwise (buffer, 0, temp_buffer.data (),
+		  bit_offset, length * HOST_CHAR_BIT, big_endian);
+#endif
 }
 
 /* Store the contents of FROMVAL into the location of TOVAL.
@@ -1138,7 +1169,11 @@ value_assign (struct value *toval, struct value *fromval)
 	const gdb_byte *dest_buffer;
 	CORE_ADDR changed_addr;
 	int changed_len;
+#ifdef PTG_PPU_GDB
+	gdb::byte_vector buffer;
+#else
 	gdb_byte buffer[sizeof (LONGEST)];
+#endif
 
 	if (value_bitsize (toval))
 	  {
@@ -1164,10 +1199,32 @@ value_assign (struct value *toval, struct value *fromval)
 		       "don't fit in a %d bit word."),
 		     (int) sizeof (LONGEST) * HOST_CHAR_BIT);
 
+#ifdef PTG_PPU_GDB
+	    buffer.resize (changed_len);
+
+	    read_memory (changed_addr, buffer.data (), changed_len);
+	    modify_field (type, buffer.data (), value_as_long (fromval),
+			  value_bitpos (toval), value_bitsize (toval));
+	    dest_buffer = buffer.data ();
+	  }
+	else if (value_bitpos (toval))
+	  {
+	    int bitpos = value_bitpos (toval);
+	    bool big_endian = type_byte_order (type) == BFD_ENDIAN_BIG;
+	    changed_addr = value_address (toval);
+	    changed_len = TYPE_LENGTH (type)
+			  + (bitpos + HOST_CHAR_BIT - 1) / HOST_CHAR_BIT;
+	    buffer.resize (changed_len);
+	    read_memory (changed_addr, buffer.data (), changed_len);
+	    copy_bitwise (buffer.data (), bitpos, value_contents (fromval).data (),
+			  0, TYPE_LENGTH (type) * HOST_CHAR_BIT, big_endian);
+	    dest_buffer = buffer.data();
+#else
 	    read_memory (changed_addr, buffer, changed_len);
 	    modify_field (type, buffer, value_as_long (fromval),
 			  value_bitpos (toval), value_bitsize (toval));
 	    dest_buffer = buffer;
+#endif
 	  }
 	else
 	  {
@@ -1182,10 +1239,12 @@ value_assign (struct value *toval, struct value *fromval)
 
     case lval_register:
       {
+#ifndef PTG_PPU_GDB
 	struct frame_info *frame;
 	struct gdbarch *gdbarch;
 	int value_reg;
 
+#endif
 	/* Figure out which frame this register value is in.  The value
 	   holds the frame_id for the next frame, that is the frame this
 	   register value was unwound from.
@@ -1193,14 +1252,57 @@ value_assign (struct value *toval, struct value *fromval)
 	   Below we will call put_frame_register_bytes which requires that
 	   we pass it the actual frame in which the register value is
 	   valid, i.e. not the next frame.  */
+#ifdef PTG_PPU_GDB
+	frame_info *frame = frame_find_by_id (VALUE_NEXT_FRAME_ID (toval));
+	frame = get_prev_frame_always (frame);
+#else
 	frame = frame_find_by_id (VALUE_NEXT_FRAME_ID (toval));
 	frame = get_prev_frame_always (frame);
 
 	value_reg = VALUE_REGNUM (toval);
+#endif
 
 	if (!frame)
 	  error (_("Value being assigned to is no longer active."));
 
+#ifdef PTG_PPU_GDB
+	gdbarch *arch = get_frame_arch (frame);
+	int value_reg = VALUE_REGNUM (toval);
+	LONGEST bitpos = value_bitpos (toval);
+	LONGEST bitsize = value_bitsize (toval);
+	LONGEST offset = value_offset (toval);
+
+	if (bitpos || bitsize)
+	  {
+	    int changed_len;
+	    bool big_endian = type_byte_order (type) == BFD_ENDIAN_BIG;
+
+	    if (bitsize)
+	      {
+		offset += value_offset (value_parent (toval));
+
+		changed_len = (bitpos + bitsize + HOST_CHAR_BIT - 1)
+			      / HOST_CHAR_BIT;
+
+		if (changed_len > (int) sizeof (LONGEST))
+		  error (_("Can't handle bitfields which "
+			   "don't fit in a %d bit word."),
+			   (int) sizeof (LONGEST) * HOST_CHAR_BIT);
+	      }
+	    else
+	      {
+		changed_len = TYPE_LENGTH (type)
+			      + (bitpos + HOST_CHAR_BIT - 1) / HOST_CHAR_BIT;
+
+		bitsize = TYPE_LENGTH (type) * HOST_CHAR_BIT;
+	      }
+
+	    gdb::byte_vector buffer (changed_len);
+	    int optim, unavail;
+
+	    if (!get_frame_register_bytes (frame, value_reg, offset,
+					   buffer, &optim, &unavail))
+#else
 	gdbarch = get_frame_arch (frame);
 
 	if (value_bitsize (toval))
@@ -1224,6 +1326,7 @@ value_assign (struct value *toval, struct value *fromval)
 	    if (!get_frame_register_bytes (frame, value_reg, offset,
 					   {buffer, changed_len},
 					   &optim, &unavail))
+#endif
 	      {
 		if (optim)
 		  throw_error (OPTIMIZED_OUT_ERROR,
@@ -1233,6 +1336,16 @@ value_assign (struct value *toval, struct value *fromval)
 			       _("value is not available"));
 	      }
 
+#ifdef PTG_PPU_GDB
+	    copy_bitwise (buffer.data (), bitpos, value_contents (fromval).data (),
+			  0, bitsize, big_endian);
+
+	    put_frame_register_bytes (frame, value_reg, offset, buffer);
+	  }
+	else
+	  {
+	    if (gdbarch_convert_register_p (arch, VALUE_REGNUM (toval), type))
+#else
 	    modify_field (type, buffer, value_as_long (fromval),
 			  value_bitpos (toval), value_bitsize (toval));
 
@@ -1243,10 +1356,19 @@ value_assign (struct value *toval, struct value *fromval)
 	  {
 	    if (gdbarch_convert_register_p (gdbarch, VALUE_REGNUM (toval),
 					    type))
+#endif
 	      {
 		/* If TOVAL is a special machine register requiring
 		   conversion of program values to a special raw
 		   format.  */
+#ifdef PTG_PPU_GDB
+		gdbarch_value_to_register (arch, frame, VALUE_REGNUM (toval),
+					   type, value_contents (fromval).data ());
+	      }
+	    else
+	      put_frame_register_bytes (frame, value_reg,
+					offset, value_contents (fromval));
+#else
 		gdbarch_value_to_register (gdbarch, frame,
 					   VALUE_REGNUM (toval), type,
 					   value_contents (fromval).data ());
@@ -1255,6 +1377,7 @@ value_assign (struct value *toval, struct value *fromval)
 	      put_frame_register_bytes (frame, value_reg,
 					value_offset (toval),
 					value_contents (fromval));
+#endif
 	  }
 
 	gdb::observers::register_changed.notify (frame, value_reg);
@@ -1354,13 +1477,28 @@ value_assign (struct value *toval, struct value *fromval)
 struct value *
 value_repeat (struct value *arg1, int count)
 {
+#ifndef PTG_PPU_GDB
   struct value *val;
 
+#endif
   if (VALUE_LVAL (arg1) != lval_memory)
     error (_("Only values in memory can be extended with '@'."));
   if (count < 1)
     error (_("Invalid number %d of repetitions."), count);
 
+#ifdef PTG_PPU_GDB
+  value *val
+    = allocate_repeat_value (value_enclosing_type (arg1), count);
+
+  VALUE_LVAL (val) = lval_memory;
+  set_value_address (val, value_address (arg1));
+  set_value_bitpos (val, value_bitpos (arg1));
+  type *enclosing_type = value_enclosing_type (val);
+
+  read_value_memory (val, value_bitpos (val), value_stack (val),
+		     value_address (val), value_contents_all_raw (val).data (),
+		     type_length_units (enclosing_type));
+#else
   val = allocate_repeat_value (value_enclosing_type (arg1), count);
 
   VALUE_LVAL (val) = lval_memory;
@@ -1369,6 +1507,7 @@ value_repeat (struct value *arg1, int count)
   read_value_memory (val, 0, value_stack (val), value_address (val),
 		     value_contents_all_raw (val).data (),
 		     type_length_units (value_enclosing_type (val)));
+#endif
 
   return val;
 }
@@ -1717,7 +1856,11 @@ value_array (int lowbound, int highbound, struct value **elemvec)
     {
       val = allocate_value (arraytype);
       for (idx = 0; idx < nelem; idx++)
+#ifdef PTG_PPU_GDB
+	value_contents_copy (val, idx * typelength, elemvec[idx], 0, 0,
+#else
 	value_contents_copy (val, idx * typelength, elemvec[idx], 0,
+#endif
 			     typelength);
       return val;
     }
@@ -1727,7 +1870,12 @@ value_array (int lowbound, int highbound, struct value **elemvec)
 
   val = allocate_value (arraytype);
   for (idx = 0; idx < nelem; idx++)
+#ifdef PTG_PPU_GDB
+    value_contents_copy (val, idx * typelength, elemvec[idx], 0, 0,
+			 typelength);
+#else
     value_contents_copy (val, idx * typelength, elemvec[idx], 0, typelength);
+#endif
   return val;
 }
 
@@ -4024,7 +4172,11 @@ value_slice (struct value *array, int lowbound, int length)
     else
       {
 	slice = allocate_value (slice_type);
+#ifdef PTG_PPU_GDB
+	value_contents_copy (slice, 0, array, offset, 0,
+#else
 	value_contents_copy (slice, 0, array, offset,
+#endif
 			     type_length_units (slice_type));
       }
 

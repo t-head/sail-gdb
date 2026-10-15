@@ -21,6 +21,10 @@
 #define CLI_CLI_UTILS_H
 
 #include "completer.h"
+#ifdef PTG_PPU_GDB
+
+#include <vector>
+#endif
 
 struct cmd_list_element;
 
@@ -225,4 +229,19 @@ struct qcs_flags
    message.  */
 extern void validate_flags_qcs (const char *which_command, qcs_flags *flags);
 
+#ifdef PTG_PPU_GDB
+/* Create a string of ranges out of a sorted vector of integers
+   NUMBERS.  Duplicated values are ignored.  If the result contains
+   more than one number, it is enclosed in square brackets.
+
+   Examples:
+    For the vector {} the result is "".
+    For the vector {1} the result is "1".
+    For the vector {1,1,1,1} the result is "1".
+    For the vector {0,1,1,2,4,6,7,8} the result is "[0-2 4 6-8]".
+*/
+extern std::string
+  make_ranges_from_sorted_vector (const std::vector<int> &numbers);
+
+#endif
 #endif /* CLI_CLI_UTILS_H */

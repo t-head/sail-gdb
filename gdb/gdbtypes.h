@@ -211,6 +211,17 @@ enum type_instance_flag_value : unsigned
   TYPE_INSTANCE_FLAG_NOTTEXT = (1 << 6),
   TYPE_INSTANCE_FLAG_RESTRICT = (1 << 7),
   TYPE_INSTANCE_FLAG_ATOMIC = (1 << 8)
+#ifdef PTG_PPU_GDB
+  ,
+  /* PPU - Register/Memory Segments */
+  TYPE_INSTANCE_FLAG_PPU_GENERIC = (1 << 9),
+  TYPE_INSTANCE_FLAG_PPU_GLOBAL = (1 << 10),
+  TYPE_INSTANCE_FLAG_PPU_SHARED = (1 << 11),
+  TYPE_INSTANCE_FLAG_PPU_CONSTANT = (1 << 12),
+  TYPE_INSTANCE_FLAG_PPU_LOCAL = (1 << 13),
+  TYPE_INSTANCE_FLAG_PPU_MANAGED = (1 << 14),
+  TYPE_INSTANCE_FLAG_PPU_PARAMETER = (1 << 15)
+#endif
 };
 
 DEF_ENUM_FLAGS_TYPE (enum type_instance_flag_value, type_instance_flags);
@@ -285,6 +296,33 @@ DEF_ENUM_FLAGS_TYPE (enum type_instance_flag_value, type_instance_flags);
 #define TYPE_DATA_SPACE(t) \
   ((((t)->instance_flags ()) & TYPE_INSTANCE_FLAG_DATA_SPACE) != 0)
 
+#ifdef PTG_PPU_GDB
+/* PPU - Memory Segments */
+#define TYPE_INSTANCE_FLAG_PPU_ALL  \
+  (TYPE_INSTANCE_FLAG_PPU_GENERIC | \
+   TYPE_INSTANCE_FLAG_PPU_GLOBAL  | \
+   TYPE_INSTANCE_FLAG_PPU_SHARED  | \
+   TYPE_INSTANCE_FLAG_PPU_CONSTANT| \
+   TYPE_INSTANCE_FLAG_PPU_LOCAL   | \
+   TYPE_INSTANCE_FLAG_PPU_MANAGED | \
+   TYPE_INSTANCE_FLAG_PPU_PARAMETER)
+#define TYPE_PPU_ALL(t) \
+  (((t)->instance_flags ()) & TYPE_INSTANCE_FLAG_PPU_ALL)
+#define TYPE_PPU_GENERIC(t) \
+  (((((t)->instance_flags ()) & TYPE_INSTANCE_FLAG_PPU_GENERIC) | \
+    (((t)->instance_flags ()) & TYPE_INSTANCE_FLAG_PPU_MANAGED)) != 0)
+#define TYPE_PPU_GLOBAL(t) \
+  ((((t)->instance_flags ()) & TYPE_INSTANCE_FLAG_PPU_GLOBAL) != 0)
+#define TYPE_PPU_SHARED(t) \
+  ((((t)->instance_flags ()) & TYPE_INSTANCE_FLAG_PPU_SHARED) != 0)
+#define TYPE_PPU_CONSTANT(t) \
+  ((((t)->instance_flags ()) & TYPE_INSTANCE_FLAG_PPU_CONSTANT) != 0)
+#define TYPE_PPU_LOCAL(t) \
+  ((((t)->instance_flags ()) & TYPE_INSTANCE_FLAG_PPU_LOCAL) != 0)
+#define TYPE_PPU_PARAMETER(t) \
+  ((((t)->instance_flags ()) & TYPE_INSTANCE_FLAG_PPU_PARAMETER) != 0)
+#endif
+
 /* * Address class flags.  Some environments provide for pointers
    whose size is different from that of a normal pointer or address
    types where the bits are interpreted differently than normal
@@ -296,8 +334,14 @@ DEF_ENUM_FLAGS_TYPE (enum type_instance_flag_value, type_instance_flags);
 				 & TYPE_INSTANCE_FLAG_ADDRESS_CLASS_1)
 #define TYPE_ADDRESS_CLASS_2(t) (((t)->instance_flags ()) \
 				 & TYPE_INSTANCE_FLAG_ADDRESS_CLASS_2)
+#ifdef PTG_PPU_GDB
+#define TYPE_INSTANCE_FLAG_ADDRESS_CLASS_ALL \
+  (TYPE_INSTANCE_FLAG_ADDRESS_CLASS_1 | TYPE_INSTANCE_FLAG_ADDRESS_CLASS_2 \
+   | TYPE_INSTANCE_FLAG_PPU_ALL)
+#else
 #define TYPE_INSTANCE_FLAG_ADDRESS_CLASS_ALL \
   (TYPE_INSTANCE_FLAG_ADDRESS_CLASS_1 | TYPE_INSTANCE_FLAG_ADDRESS_CLASS_2)
+#endif
 #define TYPE_ADDRESS_CLASS_ALL(t) (((t)->instance_flags ()) \
 				   & TYPE_INSTANCE_FLAG_ADDRESS_CLASS_ALL)
 
@@ -1481,7 +1525,11 @@ struct type
      instance flags are completely inherited from the target type.  No
      qualifiers can be cleared by the typedef.  See also
      check_typedef.  */
+#ifdef PTG_PPU_GDB
+  unsigned m_instance_flags;
+#else
   unsigned m_instance_flags : 9;
+#endif
 
   /* * Length of storage for a value of this type.  The value is the
      expression in host bytes of what sizeof(type) would return.  This

@@ -25,6 +25,9 @@
 #include "mi-getopt.h"
 #include "ui-out.h"
 #include "disasm.h"
+#ifdef PTG_PPU_GDB
+#include "objfiles.h"
+#endif
 
 /* The arguments to be passed on the command line and parsed here are
    either:
@@ -70,6 +73,9 @@ mi_cmd_disassemble (const char *command, char **argv, int argc)
   int addr_seen = 0;
 
   /* ... and their corresponding value. */
+#ifdef PTG_PPU_GDB
+  int is_host = 0;
+#endif
   char *file_string = NULL;
   int line_num = -1;
   int how_many = -1;
@@ -80,12 +86,22 @@ mi_cmd_disassemble (const char *command, char **argv, int argc)
   /* Options processing stuff.  */
   int oind = 0;
   char *oarg;
+#ifdef PTG_PPU_GDB
+  enum opt
+  {
+    HOST_OPT, FILE_OPT, LINE_OPT, NUM_OPT, START_OPT, END_OPT, ADDR_OPT
+  };
+#else
   enum opt
   {
     FILE_OPT, LINE_OPT, NUM_OPT, START_OPT, END_OPT, ADDR_OPT
   };
+#endif
   static const struct mi_opt opts[] =
     {
+#ifdef PTG_PPU_GDB
+      {"h", HOST_OPT, 1},
+#endif
       {"f", FILE_OPT, 1},
       {"l", LINE_OPT, 1},
       {"n", NUM_OPT, 1},
@@ -129,6 +145,11 @@ mi_cmd_disassemble (const char *command, char **argv, int argc)
 	  addr = parse_and_eval_address (oarg);
 	  addr_seen = 1;
 	  break;
+#ifdef PTG_PPU_GDB
+	case HOST_OPT:
+	  is_host = atoi (oarg);
+	  break;
+#endif
 	}
     }
   argv += oind;
@@ -147,8 +168,13 @@ mi_cmd_disassemble (const char *command, char **argv, int argc)
        || (!line_seen && !file_seen && !num_seen && !start_seen && !end_seen
 								&&  addr_seen))
       || argc != 1)
+#ifdef PTG_PPU_GDB
+    error (_("-data-disassemble: Usage: ( [-h host(1/0) -f filename -l linenum "
+	     "[-n howmany]] | [-s startaddr -e endaddr] | [-a addr] ) [--] mode."));
+#else
     error (_("-data-disassemble: Usage: ( [-f filename -l linenum "
 	     "[-n howmany]] | [-s startaddr -e endaddr] | [-a addr] ) [--] mode."));
+#endif
 
   mode = atoi (argv[0]);
   if (mode < 0 || mode > 5)
@@ -193,6 +219,12 @@ mi_cmd_disassemble (const char *command, char **argv, int argc)
       if (find_pc_partial_function (start, NULL, &low, &high) == 0)
 	error (_("-data-disassemble: "
 		 "No function contains specified address"));
+#ifdef PTG_PPU_GDB
+      if (s && s->compunit_symtab && s->compunit_symtab->objfile)
+	{
+	  gdbarch = is_host ? s->compunit_symtab->objfile->arch () : gdbarch;
+	}
+#endif
     }
   else if (addr_seen)
     {

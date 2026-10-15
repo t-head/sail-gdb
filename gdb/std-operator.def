@@ -195,6 +195,11 @@ OP (UNOP_CAST)
 /* Like UNOP_CAST, but the type is a subexpression.  */
 OP (UNOP_CAST_TYPE)
 
+#ifdef PTG_PPU_GDB
+/* OP_ASPACE.  */
+OP (OP_ASPACE)
+
+#endif
 /* The C++ dynamic_cast operator.  */
 OP (UNOP_DYNAMIC_CAST)
 

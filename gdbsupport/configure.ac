@@ -53,6 +53,19 @@ GDB_AC_COMMON
 GDB_AC_SELFTEST
 AM_CONDITIONAL(SELFTEST, $enable_unittests)
 
+AC_ARG_ENABLE(ppu,
+AS_HELP_STRING([--disable-ppu], [disable PPU support (ppu-gdb)]),
+  [case $enableval in
+    yes | no)
+      ;;
+    *)
+      AC_MSG_ERROR([bad value $enableval for --enable-ppu]) ;;
+  esac],
+  [enable_ppu=yes])
+if test x"$enable_ppu" = xyes; then
+  AC_DEFINE(PTG_PPU_GDB, 1, [Define if building ppu-gdb.])
+fi
+
 # Check the return and argument types of ptrace.
 GDB_AC_PTRACE
 

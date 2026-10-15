@@ -118,7 +118,11 @@ parse_cli_boolean_value (const char *arg)
 
 
 void
+#ifdef PTG_PPU_GDB
+deprecated_show_value_hack (struct ui_file *file,
+#else
 deprecated_show_value_hack (struct ui_file *ignore_file,
+#endif
 			    int ignore_from_tty,
 			    struct cmd_list_element *c,
 			    const char *value)
@@ -129,7 +133,11 @@ deprecated_show_value_hack (struct ui_file *ignore_file,
 
   /* Print doc minus "Show " at start.  Tell print_doc_line that
      this is for a 'show value' prefix.  */
+#ifdef PTG_PPU_GDB
+  print_doc_line (file, c->doc + 5, true);
+#else
   print_doc_line (gdb_stdout, c->doc + 5, true);
+#endif
 
   gdb_assert (c->var.has_value ());
 
@@ -140,11 +148,19 @@ deprecated_show_value_hack (struct ui_file *ignore_file,
     case var_optional_filename:
     case var_filename:
     case var_enum:
+#ifdef PTG_PPU_GDB
+      fprintf_filtered (file, (" is \"%s\".\n"), value);
+      break;
+
+    default:
+      fprintf_filtered (file, (" is %s.\n"), value);
+#else
       printf_filtered ((" is \"%s\".\n"), value);
       break;
 
     default:
       printf_filtered ((" is %s.\n"), value);
+#endif
       break;
     }
 }
@@ -662,6 +678,43 @@ get_setshow_command_value_string (const setting &var)
   return std::move (stb.string ());
 }
 
+#ifdef PTG_PPU_GDB
+/* Format the value VAL of setting C in its verbose form (as shown on the
+   CLI).  */
+
+static void
+show_setting_value (ui_file *out, int from_tty, cmd_list_element *c, const char *val)
+{
+  if (c->show_value_func != nullptr)
+    c->show_value_func (out, from_tty, c, val);
+  else
+    deprecated_show_value_hack (out, from_tty, c, val);
+}
+
+static gdb::optional<std::string>
+get_effective_value_string (const setting &var)
+{
+  switch (var.type ())
+    {
+    case var_boolean:
+      {
+	gdb::optional<bool> value = var.effective_value<bool> ();
+
+	if (!value.has_value ())
+	  return {};
+
+	return std::string (*value ? "on" : "off");
+      }
+      break;
+
+    default:
+      {
+	/* Not implemented.  */
+	return {};
+      }
+    }
+}
+#endif
 
 /* Do a "show" command.  ARG is NULL if no argument, or the
    text of the argument, and FROM_TTY is nonzero if this command is
@@ -682,6 +735,22 @@ do_show_command (const char *arg, int from_tty, struct cmd_list_element *c)
      versions of code to print the value out.  */
 
   if (uiout->is_mi_like_p ())
+#ifdef PTG_PPU_GDB
+    {
+      uiout->field_string ("value", val);
+
+      string_file out;
+      show_setting_value (&out, from_tty, c, val.c_str ());
+      uiout->field_string ("verbose", out.string ());
+
+      gdb::optional<std::string> effective_value
+	= get_effective_value_string (*c->var);
+      if (effective_value.has_value ())
+	uiout->field_string ("effective-value", *effective_value);
+    }
+  else
+    show_setting_value (gdb_stdout, from_tty, c, val.c_str ());
+#else
     uiout->field_string ("value", val);
   else
     {
@@ -690,6 +759,7 @@ do_show_command (const char *arg, int from_tty, struct cmd_list_element *c)
       else
 	deprecated_show_value_hack (gdb_stdout, from_tty, c, val.c_str ());
     }
+#endif
 
   c->func (NULL, from_tty, c);
 }

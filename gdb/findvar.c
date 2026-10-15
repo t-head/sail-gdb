@@ -868,6 +868,9 @@ read_frame_register_value (struct value *value, struct frame_info *frame)
   struct gdbarch *gdbarch = get_frame_arch (frame);
   LONGEST offset = 0;
   LONGEST reg_offset = value_offset (value);
+#ifdef PTG_PPU_GDB
+  LONGEST bit_offset = value_bitpos (value);
+#endif
   int regnum = VALUE_REGNUM (value);
   int len = type_length_units (check_typedef (value_type (value)));
 
@@ -891,7 +894,12 @@ read_frame_register_value (struct value *value, struct frame_info *frame)
       if (reg_len > len)
 	reg_len = len;
 
+#ifdef PTG_PPU_GDB
+      value_contents_copy (value, offset, regval, reg_offset,
+			   bit_offset, reg_len);
+#else
       value_contents_copy (value, offset, regval, reg_offset, reg_len);
+#endif
 
       offset += reg_len;
       len -= reg_len;
@@ -992,6 +1000,12 @@ address_from_register (int regnum, struct frame_info *frame)
 
       return unpack_long (type, buf);
     }
+#ifdef PTG_PPU_GDB
+
+  /* FIXME: Here we need a way for an arch to give back the
+	    matching pointer type depending on the address space.  */
+  type = register_type (gdbarch, regnum);
+#endif
 
   value = gdbarch_value_from_register (gdbarch, type, regnum, null_frame_id);
   read_frame_register_value (value, frame);

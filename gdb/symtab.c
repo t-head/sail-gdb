@@ -2363,6 +2363,43 @@ lookup_symbol_in_objfile_from_linkage_name (struct objfile *objfile,
   return {};
 }
 
+#ifdef PTG_PPU_GDB
+/* Like lookup_symbol_in_objfile_from_linkage_name(), but takes an
+   explicit language argument. */
+struct block_symbol
+ppu_lookup_symbol_in_objfile_from_linkage_name (struct objfile *objfile,
+						const char *linkage_name,
+						enum language lang,
+						domain_enum domain)
+{
+  struct objfile *main_objfile;
+
+  demangle_result_storage storage;
+  const char *modified_name
+    = demangle_for_lookup (linkage_name, lang, storage);
+
+  if (objfile->separate_debug_objfile_backlink)
+    main_objfile = objfile->separate_debug_objfile_backlink;
+  else
+    main_objfile = objfile;
+
+  for (::objfile *cur_objfile : main_objfile->separate_debug_objfiles ())
+    {
+      struct block_symbol result;
+
+      result = lookup_symbol_in_objfile_symtabs (cur_objfile, GLOBAL_BLOCK,
+						 modified_name, domain);
+      if (result.symbol == NULL)
+	result = lookup_symbol_in_objfile_symtabs (cur_objfile, STATIC_BLOCK,
+						   modified_name, domain);
+      if (result.symbol != NULL)
+	return result;
+    }
+
+  return {};
+}
+
+#endif
 /* A helper function that throws an exception when a symbol was found
    in a psymtab but not in a symtab.  */
 
@@ -2462,7 +2499,11 @@ language_defn::lookup_symbol_nonlocal (const char *name,
       struct gdbarch *gdbarch;
 
       if (block == NULL)
+#ifdef PTG_PPU_GDB
+	gdbarch = get_current_arch ();
+#else
 	gdbarch = target_gdbarch ();
+#endif
       else
 	gdbarch = block_gdbarch (block);
       result.symbol = language_lookup_primitive_type_as_symbol (this,
@@ -2615,6 +2656,19 @@ lookup_symbol_global_or_static_iterator_cb (struct objfile *objfile,
   gdb_assert (data->result.symbol == NULL
 	      && data->result.block == NULL);
 
+#ifdef PTG_PPU_GDB
+  /* early return if internal sym in host objfile */
+  if (objfile && objfile->ppu_objfile == 0
+      && (strcmp (data->name, "threadIdx") == 0
+	  || strcmp (data->name, "blockIdx") == 0
+	  || strcmp (data->name, "blockDim") == 0
+	  || strcmp (data->name, "gridDim") == 0
+	  || strcmp (data->name, "warpSize") == 0))
+    {
+      return 0;
+    }
+
+#endif
   data->result = lookup_symbol_in_objfile (objfile, data->block_index,
 					   data->name, data->domain);
 
@@ -2661,7 +2715,11 @@ lookup_global_or_static_symbol (const char *name,
       lookup_data.block_index = block_index;
       lookup_data.domain = domain;
       gdbarch_iterate_over_objfiles_in_search_order
+#ifdef PTG_PPU_GDB
+	(objfile != NULL ? objfile->arch () : get_current_arch (),
+#else
 	(objfile != NULL ? objfile->arch () : target_gdbarch (),
+#endif
 	 lookup_symbol_global_or_static_iterator_cb, &lookup_data, objfile);
       result = lookup_data.result;
     }

@@ -137,7 +137,18 @@ mi_symbol_info (enum search_domain kind, const char *name_regexp,
 
 	  uiout->field_string ("filename",
 			       symtab_to_filename_for_display (symtab));
+#ifdef PTG_PPU_GDB
+	  objfile *obj = symtab->compunit_symtab->objfile;
+	  gdbarch *gdbarch = obj->arch ();
+	  if (obj->ppu_objfile == 2
+	      && gdbarch_bfd_arch_info (gdbarch)->arch == bfd_arch_ppu)
+	    uiout->field_string ("fullname",
+				 symtab_to_filename_for_display (symtab));
+	  else
+	    uiout->field_string ("fullname", symtab_to_fullname (symtab));
+#else
 	  uiout->field_string ("fullname", symtab_to_fullname (symtab));
+#endif
 
 	  ui_out_emit_list symbols_list_emitter (uiout, "symbols");
 

@@ -201,8 +201,25 @@ gdbpy_enter::gdbpy_enter  (struct gdbarch *gdbarch,
   m_language (python_language)
 {
   /* We should not ever enter Python unless initialized.  */
+#ifdef PTG_PPU_GDB
+#ifdef PPU_PYTHON_DYNLIB
+  if (!is_python_available () || !gdb_python_initialized)
+    {
+      /* Try to use the init error string if there is one. */
+      auto err_str = get_python_init_error ();
+      if (err_str)
+	error(_("%s"), err_str);
+      else
+	error (_("Python not initialized"));
+    }
+#else
   if (!gdb_python_initialized)
     error (_("Python not initialized"));
+#endif
+#else
+  if (!gdb_python_initialized)
+    error (_("Python not initialized"));
+#endif
 
   m_previous_active = set_active_ext_lang (&extension_language_python);
 
@@ -263,6 +280,11 @@ private:
 static void
 gdbpy_set_quit_flag (const struct extension_language_defn *extlang)
 {
+#ifdef PTG_PPU_GDB
+#ifdef PPU_PYTHON_DYNLIB
+  if (is_python_available ())
+#endif
+#endif
   PyErr_SetInterrupt ();
 }
 
@@ -271,6 +293,12 @@ gdbpy_set_quit_flag (const struct extension_language_defn *extlang)
 static int
 gdbpy_check_quit_flag (const struct extension_language_defn *extlang)
 {
+#ifdef PTG_PPU_GDB
+#ifdef PPU_PYTHON_DYNLIB
+  if (!is_python_available ())
+    return 0;
+#endif
+#endif
   if (!gdb_python_initialized)
     return 0;
 
@@ -287,6 +315,11 @@ eval_python_command (const char *command)
 {
   PyObject *m, *d;
 
+#ifdef PTG_PPU_GDB
+#ifdef PPU_PYTHON_DYNLIB
+  python_print_library ();
+#endif
+#endif
   m = PyImport_AddModule ("__main__");
   if (m == NULL)
     return -1;
@@ -314,6 +347,11 @@ python_interactive_command (const char *arg, int from_tty)
   struct ui *ui = current_ui;
   int err;
 
+#ifdef PTG_PPU_GDB
+#ifdef PPU_PYTHON_DYNLIB
+  python_print_library ();
+#endif
+#endif
   scoped_restore save_async = make_scoped_restore (&current_ui->async, 0);
 
   arg = skip_spaces (arg);
@@ -356,6 +394,11 @@ python_interactive_command (const char *arg, int from_tty)
 static void
 python_run_simple_file (FILE *file, const char *filename)
 {
+#ifdef PTG_PPU_GDB
+#ifdef PPU_PYTHON_DYNLIB
+  python_print_library ();
+#endif
+#endif
 #ifndef _WIN32
 
   PyRun_SimpleFile (file, filename);
@@ -409,6 +452,11 @@ gdbpy_eval_from_control_command (const struct extension_language_defn *extlang,
 {
   int ret;
 
+#ifdef PTG_PPU_GDB
+#ifdef PPU_PYTHON_DYNLIB
+  python_print_library ();
+#endif
+#endif
   if (cmd->body_list_1 != nullptr)
     error (_("Invalid \"python\" block structure."));
 
@@ -427,6 +475,11 @@ python_command (const char *arg, int from_tty)
 {
   gdbpy_enter enter_py (get_current_arch (), current_language);
 
+#ifdef PTG_PPU_GDB
+#ifdef PPU_PYTHON_DYNLIB
+  python_print_library ();
+#endif
+#endif
   scoped_restore save_async = make_scoped_restore (&current_ui->async, 0);
 
   arg = skip_spaces (arg);
@@ -1577,6 +1630,12 @@ python_interactive_command (const char *arg, int from_tty)
 static void
 python_command (const char *arg, int from_tty)
 {
+#ifdef PTG_PPU_GDB
+#ifdef PPU_PYTHON_DYNLIB
+  if (!is_python_available ())
+    error (_("Python scripting is not supported(libpython could not be found)."));
+#endif
+#endif
   python_interactive_command (arg, from_tty);
 }
 
@@ -1665,6 +1724,17 @@ static struct cmd_list_element *user_show_python_list;
 
 /* Initialize the Python code.  */
 
+#ifdef PTG_PPU_GDB
+#ifdef PPU_PYTHON_DYNLIB
+#ifndef HAVE_PYTHON
+bool
+is_python_available (void)
+{
+  return false;
+}
+#endif
+#endif
+#endif
 #ifdef HAVE_PYTHON
 
 /* This is installed as a final cleanup and cleans up the
@@ -1755,6 +1825,12 @@ gdbpy_gdb_exiting (int exit_code)
 static bool
 do_start_initialization ()
 {
+#ifdef PTG_PPU_GDB
+#ifdef PPU_PYTHON_DYNLIB
+  if (!is_python_available ())
+    return false;
+#endif
+#endif
 #ifdef WITH_PYTHON_PATH
   /* Work around problem where python gets confused about where it is,
      and then can't find its libraries, etc.
@@ -1796,6 +1872,16 @@ do_start_initialization ()
   PyImport_AppendInittab ("_gdb", init__gdb_module);
 #else
   Py_SetProgramName (progname.release ());
+#endif
+#endif
+
+#ifdef PTG_PPU_GDB
+/* PPU: Bugfix. Need to always do this for python3 before initialize. */
+#ifdef PPU_PYTHON_DYNLIB
+#ifdef IS_PY3K
+  /* Define _gdb as a built-in module.  */
+  PyImport_AppendInittab ("_gdb", init__gdb_module);
+#endif
 #endif
 #endif
 
@@ -2161,6 +2247,12 @@ do_initialize (const struct extension_language_defn *extlang)
 static void
 gdbpy_initialize (const struct extension_language_defn *extlang)
 {
+#ifdef PTG_PPU_GDB
+#ifdef PPU_PYTHON_DYNLIB
+  if (!is_python_available ())
+    return;
+#endif
+#endif
   if (!do_start_initialization () && PyErr_Occurred ())
     gdbpy_print_stack ();
 

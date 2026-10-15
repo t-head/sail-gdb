@@ -65,8 +65,13 @@ value *compute_var_value (const char *name);
    otherwise.  */
 
 struct call_site_parameter *dwarf_expr_reg_to_entry_parameter
+#ifdef PTG_PPU_GDB
+  (frame_info *frame, call_site_parameter_kind kind,
+   call_site_parameter_u kind_u, dwarf2_per_cu_data **per_cu_return,
+#else
   (struct frame_info *frame, enum call_site_parameter_kind kind,
    union call_site_parameter_u kind_u, dwarf2_per_cu_data **per_cu_return,
+#endif
    dwarf2_per_objfile **per_objfile_return);
 
 
@@ -289,9 +294,15 @@ extern void invalid_synthetic_pointer ();
 
 /* Fetch the value pointed to by a synthetic pointer.  */
 
+#ifdef PTG_PPU_GDB
+extern value *indirect_synthetic_pointer
+  (sect_offset die, LONGEST byte_offset, dwarf2_per_cu_data *per_cu,
+   dwarf2_per_objfile *per_objfile, frame_info *frame,
+#else
 extern struct value *indirect_synthetic_pointer
   (sect_offset die, LONGEST byte_offset, dwarf2_per_cu_data *per_cu,
    dwarf2_per_objfile *per_objfile, struct frame_info *frame,
+#endif
    struct type *type, bool resolve_abstract_p = false);
 
 #endif /* dwarf2loc.h */

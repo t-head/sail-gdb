@@ -1881,6 +1881,7 @@ mi_print_exception (const char *token, const struct gdb_exception &exception)
   fputs_unfiltered ("\n", mi->raw_stdout);
 }
 
+#ifndef PTG_PPU_GDB
 /* Determine whether the parsed command already notifies the
    user_selected_context_changed observer.  */
 
@@ -1909,6 +1910,7 @@ command_notifies_uscc_observer (struct mi_parse *command)
     }
 }
 
+#endif
 void
 mi_execute_command (const char *cmd, int from_tty)
 {
@@ -1934,10 +1936,15 @@ mi_execute_command (const char *cmd, int from_tty)
 
   if (command != NULL)
     {
+#ifdef PTG_PPU_GDB
+
+      gdb::optional<scoped_restore_tmpl<int>> restore_suppress;
+#else
       ptid_t previous_ptid = inferior_ptid;
 
       gdb::optional<scoped_restore_tmpl<int>> restore_suppress;
 
+#endif
       if (command->cmd != NULL && command->cmd->suppress_notification != NULL)
 	restore_suppress.emplace (command->cmd->suppress_notification, 1);
 
@@ -1970,6 +1977,7 @@ mi_execute_command (const char *cmd, int from_tty)
 
       bpstat_do_actions ();
 
+#ifndef PTG_PPU_GDB
       if (/* The notifications are only output when the top-level
 	     interpreter (specified on the command line) is MI.  */
 	  top_level_interpreter ()->interp_ui_out ()->is_mi_like_p ()
@@ -2001,6 +2009,7 @@ mi_execute_command (const char *cmd, int from_tty)
 		(USER_SELECTED_THREAD | USER_SELECTED_FRAME);
 	    }
 	}
+#endif
     }
 }
 

@@ -28,4 +28,6 @@ extern const char host_name[];
 /* Canonical target name as a string.  */
 extern const char target_name[];
 
+extern const char ppu_gdb_version[];
+
 #endif /* COMMON_VERSION_H */

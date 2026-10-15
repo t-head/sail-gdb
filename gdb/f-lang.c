@@ -161,7 +161,11 @@ fortran_bounds_all_dims (bool lbound_p,
       gdb_assert (dst_offset + TYPE_LENGTH (value_type (v))
 		  <= TYPE_LENGTH (value_type (result)));
       gdb_assert (TYPE_LENGTH (value_type (v)) == elm_len);
+#ifdef PTG_PPU_GDB
+      value_contents_copy (result, dst_offset, v, 0, 0, elm_len);
+#else
       value_contents_copy (result, dst_offset, v, 0, elm_len);
+#endif
 
       /* Peel another dimension of the array.  */
       array_type = TYPE_TARGET_TYPE (array_type);
@@ -289,7 +293,11 @@ protected:
      available offset.  */
   void copy_element_to_dest (struct value *elt)
   {
+#ifdef PTG_PPU_GDB
+    value_contents_copy (m_dest, m_dest_offset, elt, 0, 0,
+#else
     value_contents_copy (m_dest, m_dest_offset, elt, 0,
+#endif
 			 TYPE_LENGTH (value_type (elt)));
     m_dest_offset += TYPE_LENGTH (value_type (elt));
   }
@@ -736,7 +744,11 @@ fortran_array_shape (struct gdbarch *gdbarch, const language_defn *lang,
       gdb_assert (dst_offset + TYPE_LENGTH (value_type (v))
 		  <= TYPE_LENGTH (value_type (result)));
       gdb_assert (TYPE_LENGTH (value_type (v)) == elm_len);
+#ifdef PTG_PPU_GDB
+      value_contents_copy (result, dst_offset, v, 0, 0, elm_len);
+#else
       value_contents_copy (result, dst_offset, v, 0, elm_len);
+#endif
 
       /* Peel another dimension of the array.  */
       val_type = TYPE_TARGET_TYPE (val_type);

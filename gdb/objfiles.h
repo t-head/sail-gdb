@@ -767,6 +767,24 @@ public:
      next time.  If an objfile does not have the symbols, it will
      never have them.  */
   bool skip_jit_symbol_lookup = false;
+#ifdef PTG_PPU_GDB
+  /* PPU - ppu_objfile */
+  int ppu_objfile = 0;
+
+  int ppu_update = 0;
+
+  /* True if host shadow function name scanning has occured */
+  bool ppu_host_shadow_scan_complete = false;
+
+  /* True if this objfile contains host shadow functions */
+  bool ppu_host_shadow_found = false;
+
+  /* True if execution mode is simt
+   * 1 is simd
+   * 2 is simt
+   */
+  uint32_t ppu_exec_mode = 0;
+#endif
 };
 
 /* A deleter for objfile.  */

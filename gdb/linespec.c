@@ -4243,8 +4243,16 @@ minsym_found (struct linespec_state *self, struct objfile *objfile,
 
   symtab_and_line sal;
 
+#ifdef PTG_PPU_GDB
+  if (is_function && want_start_sal)
+    {
+      sal = find_function_start_sal (func_addr, NULL, self->funfirstline);
+      sal.msymbol = msymbol;
+    }
+#else
   if (is_function && want_start_sal)
     sal = find_function_start_sal (func_addr, NULL, self->funfirstline);
+#endif
   else
     {
       sal.objfile = objfile;
@@ -4285,6 +4293,25 @@ add_minsym (struct minimal_symbol *minsym, struct objfile *objfile,
 	    return;
 	}
     }
+
+#ifdef PTG_PPU_GDB
+  if (objfile->ppu_objfile != 0)
+    {
+      std::string original_name = minsym->linkage_name();
+      // size_t split_pos = device_misc_name.find('.');
+      // std::string device_func_name = device_misc_name.substr(0, split_pos);
+      // std::string kernel_func_name = device_misc_name.substr(split_pos + 1);
+      for (std::string &kernel : ppu_kernel_entry_names)
+        {
+          std::string misc_name = original_name + '.' + kernel;
+          struct bound_minimal_symbol res =
+            lookup_minimal_symbol_text(misc_name.c_str(), objfile);
+          if (res.minsym != NULL) {
+            msyms->push_back (res);
+          }
+        }
+    }
+#endif
 
   /* Exclude data symbols when looking for breakpoint locations.  */
   if (!list_mode && !msymbol_is_function (objfile, minsym))

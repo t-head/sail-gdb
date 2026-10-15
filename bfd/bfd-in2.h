@@ -1933,6 +1933,14 @@ enum bfd_architecture
   bfd_arch_loongarch,       /* LoongArch */
 #define bfd_mach_loongarch32   1
 #define bfd_mach_loongarch64   2
+#ifdef PTG_PPU_GDB
+  bfd_arch_ppu,     /* ppu. */
+#define bfd_mach_ppu_unknown 0x000
+#define bfd_mach_ppu_ppu0010 0x010
+#define bfd_mach_ppu_ppu0015 0x011
+#define bfd_mach_ppu_ppu0017 0x012
+#define bfd_mach_ppu_ppu0020 0x020
+#endif
   bfd_arch_last
   };
 

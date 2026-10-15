@@ -39018,7 +39018,7 @@ maybe-install-utils: install-utils
 install-utils: installdirs
 	@: $(MAKE); $(unstage)
 	@r=`${PWD_COMMAND}`; export r; \
-	s=`cd $(srcdir); ${PWD_COMMAND}`; export s; \
+	s=`cd $(srcdir); ${PWD_COMMAND}`;; export s; \
 	$(HOST_EXPORTS) \
 	(cd $(HOST_SUBDIR)/utils && \
 	  $(MAKE) $(FLAGS_TO_PASS)  install)

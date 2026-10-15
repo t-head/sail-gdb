@@ -55,7 +55,9 @@
 #include "gdbsupport/gdb_optional.h"
 #include "source.h"
 #include "cli/cli-style.h"
-
+#ifdef PTG_PPU_GDB
+#include "cli/cli-decode.h"
+#endif
 /* Local functions: */
 
 static void until_next_command (int);
@@ -64,7 +66,7 @@ static void step_1 (int, int, const char *);
 
 #define ERROR_NO_INFERIOR \
    if (!target_has_execution ()) error (_("The program is not being run."));
-
+#ifndef PTG_PPU_GDB
 /* Scratch area where string containing arguments to give to the
    program will be stored by 'set args'.  As soon as anything is
    stored, notice_args_set will move it into per-inferior storage.
@@ -81,7 +83,7 @@ static std::string inferior_cwd_scratch;
    We'll immediate copy it into per-inferior storage.  */
 
 static std::string inferior_io_terminal_scratch;
-
+#endif
 /* Pid of our debugged inferior, or 0 if no inferior now.
    Since various parts of infrun.c test this to see whether there is a program
    being debugged it should be nonzero (currently 3 is used) for remote
@@ -97,9 +99,22 @@ enum stop_stack_kind stop_stack_dummy;
    process.  */
 
 int stopped_by_random_signal;
+#ifdef PTG_PPU_GDB
+/* Setter for the "inferior-tty" setting.  */
 
-
+static void
+set_inferior_tty (const std::string &value)
+{
+  current_inferior ()->set_tty (value);
+}
 
+/* Getter for the "inferior-tty" setting.  */
+
+static const std::string &
+get_inferior_tty ()
+{
+  return current_inferior ()->tty ();
+#else
 static void
 set_inferior_tty_command (const char *args, int from_tty,
 			  struct cmd_list_element *c)
@@ -107,12 +122,18 @@ set_inferior_tty_command (const char *args, int from_tty,
   /* CLI has assigned the user-provided value to inferior_io_terminal_scratch.
      Now route it to current inferior.  */
   current_inferior ()->set_tty (inferior_io_terminal_scratch);
+#endif
 }
 
 static void
 show_inferior_tty_command (struct ui_file *file, int from_tty,
 			   struct cmd_list_element *c, const char *value)
 {
+#ifdef PTG_PPU_GDB
+  fprintf_filtered (file,
+		    _("Terminal for future runs of program being debugged "
+		      "is \"%s\".\n"), value);
+#else
   /* Note that we ignore the passed-in value in favor of computing it
      directly.  */
   const std::string &inferior_tty = current_inferior ()->tty ();
@@ -120,6 +141,7 @@ show_inferior_tty_command (struct ui_file *file, int from_tty,
   fprintf_filtered (gdb_stdout,
 		    _("Terminal for future runs of program being debugged "
 		      "is \"%s\".\n"), inferior_tty.c_str ());
+#endif
 }
 
 void
@@ -129,7 +151,22 @@ set_inferior_args_vector (int argc, char **argv)
   std::string n = construct_inferior_arguments (args);
   current_inferior ()->set_args (std::move (n));
 }
+#ifdef PTG_PPU_GDB
+/* Setter for the "args" setting.  */
 
+static void
+set_args_command (const std::string &value)
+{
+  current_inferior ()->set_args (value);
+}
+
+/* Getter for the "args" setting.  */
+
+static const std::string &
+get_args ()
+{
+  return current_inferior ()->args ();
+#else
 /* Notice when `set args' is run.  */
 
 static void
@@ -150,6 +187,7 @@ show_args_command (struct ui_file *file, int from_tty,
      directly.  */
   deprecated_show_value_hack (file, from_tty, c,
 			      current_inferior ()->args ().c_str ());
+#endif
 }
 
 /* See gdbsupport/common-inferior.h.  */
@@ -159,13 +197,21 @@ get_inferior_cwd ()
 {
   return current_inferior ()->cwd ();
 }
+#ifdef PTG_PPU_GDB
+/* Setter for the "cwd" setting.  */
 
+static void
+set_cwd (const std::string &value)
+{
+  current_inferior ()->set_cwd (value);
+#else
 /* Handle the 'set cwd' command.  */
 
 static void
 set_cwd_command (const char *args, int from_tty, struct cmd_list_element *c)
 {
   current_inferior ()->set_cwd (inferior_cwd_scratch);
+#endif
 }
 
 /* Handle the 'show cwd' command.  */
@@ -174,19 +220,31 @@ static void
 show_cwd_command (struct ui_file *file, int from_tty,
 		  struct cmd_list_element *c, const char *value)
 {
+#ifdef PTG_PPU_GDB
+  if (strlen (value) == 0)
+    fprintf_filtered (file,
+#else
   const std::string &cwd = current_inferior ()->cwd ();
 
   if (cwd.empty ())
     fprintf_filtered (gdb_stdout,
+#endif
 		      _("\
 You have not set the inferior's current working directory.\n\
 The inferior will inherit GDB's cwd if native debugging, or the remote\n\
 server's cwd if remote debugging.\n"));
   else
+#ifdef PTG_PPU_GDB
+    fprintf_filtered (file,
+		      _("Current working directory that will be used "
+			"when starting the inferior is \"%s\".\n"),
+		      value);
+#else
     fprintf_filtered (gdb_stdout,
 		      _("Current working directory that will be used "
 			"when starting the inferior is \"%s\".\n"),
 		      cwd.c_str ());
+#endif
 }
 
 
@@ -444,7 +502,9 @@ run_command_1 (const char *args, int from_tty, enum run_how run_how)
       uiout->text ("\n");
       uiout->flush ();
     }
-
+#ifdef PTG_PPU_GDB
+  current_inferior ()->environment.set ("PPU_ENABLE_KP_MODIFY", "1");
+#endif
   run_target->create_inferior (exec_file,
 			       current_inferior ()->args (),
 			       current_inferior ()->environment.envp (),
@@ -1036,6 +1096,10 @@ static void
 jump_command (const char *arg, int from_tty)
 {
   struct gdbarch *gdbarch = get_current_arch ();
+#ifdef PTG_PPU_GDB
+  if (is_ppu_gdbarch (gdbarch))
+    error (_ ("jump command doesn't support in ppu device\n"));
+#endif
   CORE_ADDR addr;
   struct symbol *fn;
   struct symbol *sfn;
@@ -1346,6 +1410,41 @@ until_next_command (int from_tty)
 
       tp->control.step_range_start = BLOCK_ENTRY_PC (SYMBOL_BLOCK_VALUE (func));
       tp->control.step_range_end = sal.end;
+#ifdef PTG_PPU_GDB
+      /* By setting the step_range_end based on the current pc, we are
+	 assuming that the last line table entry for any given source line
+	 will have is_stmt set to true.  This is not necessarily the case,
+	 there may be additional entries for the same source line with
+	 is_stmt set false.  Consider the following code:
+	 for (int i = 0; i < 10; i++)
+	   loop_body ();
+	 Clang-13, will generate multiple line table entries at the end of
+	 the loop all associated with the 'for' line.  The first of these
+	 entries is marked is_stmt true, but the other entries are is_stmt
+	 false.
+	 If we only use the values in SAL, then our stepping range may not
+	 extend to the end of the loop. The until command will reach the
+	 end of the range, find a non is_stmt instruction, and step to the
+	 next is_stmt instruction. This stopping point, however, will be
+	 inside the loop, which is not what we wanted.
+	 Instead, we now check any subsequent line table entries to see if
+	 they are for the same line.  If they are, and they are marked
+	 is_stmt false, then we extend the end of our stepping range.
+	 When we finish this process the end of the stepping range will
+	 point either to a line with a different line number, or, will
+	 point at an address for the same line number that is marked as a
+	 statement.  */
+
+      struct symtab_and_line final_sal
+	= find_pc_line (tp->control.step_range_end, 0);
+
+      while (final_sal.line == sal.line && final_sal.symtab == sal.symtab
+	     && !final_sal.is_stmt)
+	{
+	  tp->control.step_range_end = final_sal.end;
+	  final_sal = find_pc_line (final_sal.end, 0);
+	}
+#endif
     }
   tp->control.may_range_step = 1;
 
@@ -2473,9 +2572,11 @@ attach_post_wait (int from_tty, enum attach_post_wait_mode mode)
       else if (target_is_non_stop_p ())
 	{
 	  struct thread_info *lowest = inferior_thread ();
-
+#ifdef PTG_PPU_GDB
+	  stop_all_threads ("attaching");
+#else
 	  stop_all_threads ();
-
+#endif
 	  /* It's not defined which thread will report the attach
 	     stop.  For consistency, always select the thread with
 	     lowest GDB number, which should be the main thread, if it
@@ -2981,6 +3082,16 @@ _initialize_infcmd ()
   const char *cmd_name;
 
   /* Add the filename of the terminal connected to inferior I/O.  */
+#ifdef PTG_PPU_GDB
+  add_setshow_optional_filename_cmd ("inferior-tty", class_run, _("\
+Set terminal for future runs of program being debugged."), _("\
+Show terminal for future runs of program being debugged."), _("\
+Usage: set inferior-tty [TTY]\n\n\
+If TTY is omitted, the default behavior of using the same terminal as GDB\n\
+is restored."),
+				     set_inferior_tty,
+				     get_inferior_tty,
+#else
   add_setshow_optional_filename_cmd ("inferior-tty", class_run,
 				     &inferior_io_terminal_scratch, _("\
 Set terminal for future runs of program being debugged."), _("\
@@ -2989,6 +3100,7 @@ Usage: set inferior-tty [TTY]\n\n\
 If TTY is omitted, the default behavior of using the same terminal as GDB\n\
 is restored."),
 				     set_inferior_tty_command,
+#endif
 				     show_inferior_tty_command,
 				     &setlist, &showlist);
   cmd_name = "inferior-tty";
@@ -2997,6 +3109,15 @@ is restored."),
   add_alias_cmd ("tty", c, class_run, 0, &cmdlist);
 
   cmd_name = "args";
+#ifdef PTG_PPU_GDB
+  add_setshow_string_noescape_cmd (cmd_name, class_run, _("\
+Set argument list to give program being debugged when it is started."), _("\
+Show argument list to give program being debugged when it is started."), _("\
+Follow this command with any number of args, to be passed to the program."),
+				   set_args_command,
+				   get_args,
+				   nullptr,
+#else
   add_setshow_string_noescape_cmd (cmd_name, class_run,
 				   &inferior_args_scratch, _("\
 Set argument list to give program being debugged when it is started."), _("\
@@ -3004,12 +3125,27 @@ Show argument list to give program being debugged when it is started."), _("\
 Follow this command with any number of args, to be passed to the program."),
 				   set_args_command,
 				   show_args_command,
+#endif
 				   &setlist, &showlist);
   c = lookup_cmd (&cmd_name, setlist, "", NULL, -1, 1);
   gdb_assert (c != NULL);
   set_cmd_completer (c, filename_completer);
 
   cmd_name = "cwd";
+#ifdef PTG_PPU_GDB
+  add_setshow_string_noescape_cmd (cmd_name, class_run, _("\
+Set the current working directory to be used when the inferior is started.\n\
+Changing this setting does not have any effect on inferiors that are\n\
+already running."),
+				   _("\
+Show the current working directory that is used when the inferior is started."),
+				   _("\
+Use this command to change the current working directory that will be used\n\
+when the inferior is started.  This setting does not affect GDB's current\n\
+working directory."),
+				   set_cwd,
+				   get_inferior_cwd,
+#else
   add_setshow_string_noescape_cmd (cmd_name, class_run,
 				   &inferior_cwd_scratch, _("\
 Set the current working directory to be used when the inferior is started.\n\
@@ -3022,6 +3158,7 @@ Use this command to change the current working directory that will be used\n\
 when the inferior is started.  This setting does not affect GDB's current\n\
 working directory."),
 				   set_cwd_command,
+#endif
 				   show_cwd_command,
 				   &setlist, &showlist);
   c = lookup_cmd (&cmd_name, setlist, "", NULL, -1, 1);

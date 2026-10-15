@@ -559,6 +559,14 @@ DESCRIPTION
 .  bfd_arch_loongarch,       {* LoongArch *}
 .#define bfd_mach_loongarch32	1
 .#define bfd_mach_loongarch64	2
+.#ifdef PTG_PPU_GDB
+.  bfd_arch_ppu,    {* ppu.  *}
+.#define bfd_mach_ppu_unknown 0x000
+.#define bfd_mach_ppu_ppu0010 0x010
+.#define bfd_mach_ppu_ppu0015 0x011
+.#define bfd_mach_ppu_ppu0017 0x012
+.#define bfd_mach_ppu_ppu0020 0x020
+.#endif
 .  bfd_arch_last
 .  };
 */
@@ -696,6 +704,9 @@ extern const bfd_arch_info_type bfd_xc16x_arch;
 extern const bfd_arch_info_type bfd_xgate_arch;
 extern const bfd_arch_info_type bfd_z80_arch;
 extern const bfd_arch_info_type bfd_z8k_arch;
+#ifdef PTG_PPU_GDB
+extern const bfd_arch_info_type bfd_ppu_arch;
+#endif
 
 static const bfd_arch_info_type * const bfd_archures_list[] =
   {
@@ -704,6 +715,9 @@ static const bfd_arch_info_type * const bfd_archures_list[] =
 #else
     &bfd_aarch64_arch,
     &bfd_alpha_arch,
+#ifdef PTG_PPU_GDB
+    &bfd_ppu_arch,
+#endif
     &bfd_arc_arch,
     &bfd_arm_arch,
     &bfd_avr_arch,

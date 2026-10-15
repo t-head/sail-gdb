@@ -2972,7 +2972,11 @@ static void
 cmd_show_replay_memory_access (struct ui_file *file, int from_tty,
 			       struct cmd_list_element *c, const char *value)
 {
+#ifdef PTG_PPU_GDB
+  fprintf_filtered (file, _("Replay memory access is %s.\n"),
+#else
   fprintf_filtered (gdb_stdout, _("Replay memory access is %s.\n"),
+#endif
 		    replay_memory_access);
 }
 

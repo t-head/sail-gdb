@@ -69,6 +69,18 @@ esac
 
 AM_CONDITIONAL(PLUGINS, test "$plugins" = "yes")
 
+# Enable PPU
+AC_ARG_ENABLE(ppu,
+AS_HELP_STRING([--disable-ppu], [disable PPU support (ppu-gdb)]),
+[case "${enableval}" in
+    yes | no)	;;
+    *)		AC_MSG_ERROR([bad value $enableval for --enable-ppu]) ;;
+  esac],
+  [enable_ppu=yes])
+if test x"$enable_ppu" = xyes; then
+  AC_DEFINE(PTG_PPU_GDB, 1, [Define if building ppu-gdb.])
+fi
+
 ac_checking=
 . ${srcdir}/development.sh
 test "$development" = true && ac_checking=yes
@@ -444,6 +456,7 @@ do
     alpha_vms_vec)		 tb="$tb vms-alpha.lo vms-misc.lo vms-lib.lo"; target_size=64 ;;
     alpha_vms_lib_txt_vec)	 tb="$tb vms-lib.lo vms-misc.lo" ;;
     am33_elf32_linux_vec)	 tb="$tb elf32-am33lin.lo elf32.lo $elf" ;;
+    ppu_elf64_le_vec)   tb="$tb elf64-ppu.lo elf64.lo $elf"; target_size=64 ;;
     aout0_be_vec)		 tb="$tb aout0.lo aout32.lo" ;;
     aout64_vec)			 tb="$tb demo64.lo aout64.lo"; target_size=64 ;;
     aout_vec)			 tb="$tb host-aout.lo aout32.lo" ;;

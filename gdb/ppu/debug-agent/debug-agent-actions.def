@@ -1,0 +1,56 @@
+/* T-HEAD Semiconductor PPU Debugger PPU-GDB
+
+   Copyright (C) 2022-2026 T-Head (Shanghai) Semiconductor Co., Ltd.
+   Written by PPU-GDB team at T-HEAD Semiconductor
+
+   This program is free software; you can redistribute it and/or modify
+   it under the terms of the GNU General Public License version 3 as
+   published by the Free Software Foundation.
+
+   This program is distributed in the hope that it will be useful,
+   but WITHOUT ANY WARRANTY; without even the implied warranty of
+   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+   GNU General Public License for more details.
+
+   You should have received a copy of the GNU General Public License
+   along with this program; if not, see <http://www.gnu.org/licenses/>.  */
+
+// Lists deferred client actions for X-Macro expansion into enums and dispatch.
+//
+// The IPC protocol is strictly request-response: the server never initiates a
+// message. Callbacks that ptg-dbgapi used to invoke on the client mid-call are
+// therefore returned to the client as a deferred-action queue appended to the
+// reply, and the shim replays them through the local callback table after the
+// call returns.
+//
+// Payload layouts (all little-endian host POD, same as command payloads):
+//   LogMessage          [u32 level][str text]
+//   GdbExceptionError   [str text]  RETIRED: library errors surface through
+//                        status codes + LogMessage at FATAL level now; the
+//                        throw it carried landed in the client long after
+//                        the server had moved on and never interrupted
+//                        anything.  Value 2 stays frozen on the wire.
+//   InsertBreakpoint    [u64 address]  RETIRED: the client reads the r_brk
+//                        field out of _alippu_r_debug itself and creates
+//                        the rendezvous breakpoint while processing the
+//                        RUNTIME_STATE_LOADED_SUCCESS event, so the server
+//                        never queues this anymore.  Value 3 stays frozen
+//                        on the wire.
+//   RemoveBreakpoint    [u64 address]  RETIRED: the resume dance patches code
+//                        memory directly now (deferred replay would be too
+//                        late for its internal waits); the library never
+//                        removes a client breakpoint through a callback.
+//   DisableBreakpoint   [u64 address]  RETIRED: same as RemoveBreakpoint.
+//   EnableBreakpoint    [u64 address]  RETIRED: same as RemoveBreakpoint.
+//   PushTarget          (empty)   RETIRED: GDB pushes the ppu target itself
+//                        from its solib-loaded observer now (ppu_push_target
+//                        in ppu-tdep.c).
+//   AdjustRBrkAddress   [u64 r_brk]  RETIRED: the runtime publishes a
+//                        runtime-relocated r_brk, no adjustment happens
+//                        (the rule table it once fed is retired as well,
+//                        see debug-agent-proto.h).
+//
+// Values are frozen wire constants: never renumber, never reuse a retired one.
+
+IPC_ACTION(LogMessage, 1)
+

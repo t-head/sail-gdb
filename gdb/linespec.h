@@ -208,4 +208,7 @@ extern void linespec_complete_label (completion_tracker &tracker,
    advancing EXP_PTR past any parsed text.  */
 
 extern CORE_ADDR linespec_expression_to_pc (const char **exp_ptr);
+#ifdef PTG_PPU_GDB
+extern std::vector<std::string> ppu_kernel_entry_names;
+#endif
 #endif /* defined (LINESPEC_H) */

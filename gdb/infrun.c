@@ -72,7 +72,9 @@
 #include "scoped-mock-context.h"
 #include "test-target.h"
 #include "gdbsupport/common-debug.h"
-
+#ifdef PTG_PPU_GDB
+#include "ppu-autostep.h"
+#endif
 /* Prototypes for local functions */
 
 static void sig_print_info (enum gdb_signal);
@@ -139,13 +141,17 @@ show_step_stop_if_no_debug (struct ui_file *file, int from_tty,
 {
   fprintf_filtered (file, _("Mode of the step operation is %s.\n"), value);
 }
-
+#ifdef PTG_PPU_GDB
+/* See infrun.h.  */
+ptid_t previous_inferior_ptid;
+int previous_lane;
+#else
 /* proceed and normal_stop use this to notify the user when the
    inferior stopped in a different thread than it had been running
    in.  */
 
 static ptid_t previous_inferior_ptid;
-
+#endif
 /* If set (default for legacy reasons), when following a fork, GDB
    will detach from one of the fork branches, child or parent.
    Exactly which branch is detached depends on 'set follow-fork-mode'
@@ -159,6 +165,21 @@ show_debug_infrun (struct ui_file *file, int from_tty,
 		   struct cmd_list_element *c, const char *value)
 {
   fprintf_filtered (file, _("Inferior debugging is %s.\n"), value);
+#ifdef PTG_PPU_GDB
+}
+
+/* See infrun.h.  */
+bool maint_lane_divergence_support = true;
+
+/* Implementation of "maint show lane-divergence-support".  */
+
+static void
+maint_show_lane_divergence_support (ui_file *file, int from_tty,
+				    cmd_list_element *c, const char *value)
+{
+  fprintf_filtered (file, _("Lane divergence debugging support is %s.\n"),
+		    value);
+#endif
 }
 
 /* Support for disabling address space randomization.  */
@@ -1314,7 +1335,12 @@ clear_step_over_info (void)
   step_over_info.nonsteppable_watchpoint_p = 0;
   step_over_info.thread = -1;
 }
-
+#ifdef PTG_PPU_GDB
+void
+ppu_clear_step_over_info () {
+  clear_step_over_info ();
+}
+#endif
 /* See infrun.h.  */
 
 int
@@ -1520,7 +1546,17 @@ show_can_use_displaced_stepping (struct ui_file *file, int from_tty,
 		      _("Debugger's willingness to use displaced stepping "
 			"to step over breakpoints is %s.\n"), value);
 }
+#ifdef PTG_PPU_GDB
+/* Return true if the target behing THREAD supports displaced stepping.  */
 
+static bool
+target_supports_displaced_stepping (thread_info *thread)
+{
+  inferior *inf = thread->inf;
+  target_ops *target = inf->top_target ();
+
+  return target->supports_displaced_step (thread);
+#else
 /* Return true if the gdbarch implements the required methods to use
    displaced stepping.  */
 
@@ -1530,6 +1566,7 @@ gdbarch_supports_displaced_stepping (gdbarch *arch)
   /* Only check for the presence of `prepare`.  The gdbarch verification ensures
      that if `prepare` is provided, so is `finish`.  */
   return gdbarch_displaced_step_prepare_p (arch);
+#endif
 }
 
 /* Return non-zero if displaced stepping can/should be used to step
@@ -1547,12 +1584,16 @@ use_displaced_stepping (thread_info *tp)
   if (can_use_displaced_stepping == AUTO_BOOLEAN_AUTO
       && !target_is_non_stop_p ())
     return false;
-
+#ifdef PTG_PPU_GDB
+  /* If the target doesn't support displaced stepping, don't use it.  */
+  if (!target_supports_displaced_stepping (tp))
+#else
   gdbarch *gdbarch = get_thread_regcache (tp)->arch ();
 
   /* If the architecture doesn't implement displaced stepping, don't use
      it.  */
   if (!gdbarch_supports_displaced_stepping (gdbarch))
+#endif
     return false;
 
   /* If recording, don't use displaced stepping.  */
@@ -1623,11 +1664,15 @@ displaced_step_prepare_throw (thread_info *tp)
   struct gdbarch *gdbarch = regcache->arch ();
   displaced_step_thread_state &disp_step_thread_state
     = tp->displaced_step_state;
-
+#ifdef PTG_PPU_GDB
+  /* We should never reach this function if the target does not
+     support displaced stepping.  */
+  gdb_assert (target_supports_displaced_stepping (tp));
+#else
   /* We should never reach this function if the architecture does not
      support displaced stepping.  */
   gdb_assert (gdbarch_supports_displaced_stepping (gdbarch));
-
+#endif
   /* Nor if the thread isn't meant to step over a breakpoint.  */
   gdb_assert (tp->control.trap_expected);
 
@@ -1664,8 +1709,11 @@ displaced_step_prepare_throw (thread_info *tp)
   CORE_ADDR displaced_pc;
 
   displaced_step_prepare_status status
+#ifdef PTG_PPU_GDB
+    = tp->inf->top_target ()->displaced_step_prepare (tp, displaced_pc);
+#else
     = gdbarch_displaced_step_prepare (gdbarch, tp, displaced_pc);
-
+#endif
   if (status == DISPLACED_STEP_PREPARE_STATUS_CANT)
     {
       displaced_debug_printf ("failed to prepare (%s)",
@@ -1772,8 +1820,14 @@ displaced_step_finish (thread_info *event_thread, enum gdb_signal signal)
 
   /* Do the fixup, and release the resources acquired to do the displaced
      step. */
+#ifdef PTG_PPU_GDB
+  return
+    event_thread->inf->top_target ()->displaced_step_finish (event_thread,
+							     signal);
+#else
   return gdbarch_displaced_step_finish (displaced->get_original_gdbarch (),
 					event_thread, signal);
+#endif
 }
 
 /* Data to be passed around while handling an event.  This data is
@@ -2020,7 +2074,11 @@ static const char *const scheduler_enums[] = {
   schedlock_replay,
   NULL
 };
+#ifdef PTG_PPU_GDB
+static const char *scheduler_mode = schedlock_step;
+#else
 static const char *scheduler_mode = schedlock_replay;
+#endif
 static void
 show_scheduler_mode (struct ui_file *file, int from_tty,
 		     struct cmd_list_element *c, const char *value)
@@ -2063,14 +2121,44 @@ maybe_software_singlestep (struct gdbarch *gdbarch)
 
   return hw_step;
 }
+#ifdef PTG_PPU_GDB
+static void
+prevent_new_threads (bool prevent, process_stratum_target *filter_target,
+		     int filter_pid, const char *reason)
+{
+  infrun_debug_printf ("prevent=%d, filter_target=%s, filter_pid=%d, reason=%s",
+		       prevent,
+		       (filter_target != nullptr
+			? filter_target->connection_string () : "nullptr"),
+		       filter_pid, reason);
 
+  /* If a filter_pid is passed, a filter_target must be passed.  Otherwise, the
+     pid could erroneously match inferiors with the same pid in different
+     targets.  */
+  if (filter_pid != -1)
+    gdb_assert (filter_target != nullptr);
+
+  scoped_restore_current_thread restore_thread;
+
+  for (inferior *inf : all_inferiors (filter_target))
+    {
+      if (filter_pid != -1 && filter_pid != inf->pid)
+	continue;
+
+      switch_to_inferior_no_thread (inf);
+      inf->top_target ()->prevent_new_threads (prevent, inf);
+    }
+}
+#endif
 /* See infrun.h.  */
 
 ptid_t
 user_visible_resume_ptid (int step)
 {
   ptid_t resume_ptid;
-
+#ifdef PTG_PPU_GDB
+  ppu_step_over_exception (step);
+#endif
   if (non_stop)
     {
       /* With non-stop mode on, threads are always handled
@@ -2383,8 +2471,12 @@ resume_1 (enum gdb_signal sig)
 	  /* Fallback to stepping over the breakpoint in-line.  */
 
 	  if (target_is_non_stop_p ())
+#ifdef PTG_PPU_GDB
+	    stop_all_threads ("starting in-line step-over (fallback from "
+			      "displaced step)");
+#else
 	    stop_all_threads ();
-
+#endif
 	  set_step_over_info (regcache->aspace (),
 			      regcache_read_pc (regcache), 0, tp->global_num);
 
@@ -2545,7 +2637,12 @@ resume_1 (enum gdb_signal sig)
 	 operation, like stepping the thread out of the dynamic
 	 linker or the displaced stepping scratch pad.  We
 	 shouldn't have allowed a range step then.  */
+#ifdef PTG_PPU_GDB
+      if (!is_ppu_gdbarch (gdbarch))
+	gdb_assert (pc_in_thread_step_range (pc, tp));
+#else
       gdb_assert (pc_in_thread_step_range (pc, tp));
+#endif
     }
 
   do_target_resume (resume_ptid, step, sig);
@@ -2660,7 +2757,9 @@ clear_proceed_status_thread (struct thread_info *tp)
   tp->control.proceed_to_finish = 0;
 
   tp->control.stepping_command = 0;
-
+#ifdef PTG_PPU_GDB
+  tp->control.ppu_step_stop_pc = 0;
+#endif
   /* Discard any remaining commands or status from previous stop.  */
   bpstat_clear (&tp->control.stop_bpstat);
 }
@@ -3060,10 +3159,14 @@ proceed (CORE_ADDR addr, enum gdb_signal siggnal)
 	inferior_event_handler (INF_EXEC_COMPLETE);
       return;
     }
-
+#ifdef PTG_PPU_GDB
+  /* We'll update these if & when we switch to a new thread/lane.  */
+  previous_inferior_ptid = inferior_ptid;
+  previous_lane = inferior_thread ()->current_simd_lane ();
+#else
   /* We'll update this if & when we switch to a new thread.  */
   previous_inferior_ptid = inferior_ptid;
-
+#endif
   regcache = get_current_regcache ();
   gdbarch = regcache->arch ();
   const address_space *aspace = regcache->aspace ();
@@ -3083,7 +3186,25 @@ proceed (CORE_ADDR addr, enum gdb_signal siggnal)
     = user_visible_resume_target (resume_ptid);
 
   check_multi_target_resumption (resume_target);
-
+#ifdef PTG_PPU_GDB
+  // nexti
+  if (is_ppu_gdbarch (gdbarch))
+    {
+      if (cur_thr->control.step_range_start == 1
+	  && cur_thr->control.step_range_end == 1)
+	{
+	  std::vector<CORE_ADDR> nextPC
+	    = gdbarch_software_single_step (gdbarch, regcache);
+	  /* The backend reports an empty list when the warp is done
+	     (e.g. simt_exit with every lane exited, or s_exit): there is
+	     no next PC to stop at.  Keep ppu_step_stop_pc at 0 so the
+	     step ends at the next stop event instead of dereferencing
+	     an empty vector.  */
+	  if (!nextPC.empty ())
+	    cur_thr->control.ppu_step_stop_pc = (uint64_t)nextPC[0];
+	}
+    }
+#endif
   if (addr == (CORE_ADDR) -1)
     {
       if (cur_thr->stop_pc_p ()
@@ -3263,7 +3384,22 @@ proceed (CORE_ADDR addr, enum gdb_signal siggnal)
 	if (!ecs->wait_some_more)
 	  error (_("Command aborted."));
       }
-
+#ifdef PTG_PPU_GDB
+    /* keep_going_pass_signal has inserted the breakpoints, it's now safe
+       to allow the target to spawn new random threads.  Unless an in-line step
+       over is in progress, in which case a breakpoint is out and no thread
+       other than the stepping thread must run.  And unless scheduler-locking is
+       enabled, in which case new threads aren't allowed to run.  */
+    bool prevent_new_threads
+      = step_over_info_valid_p () || schedlock_applies (cur_thr);
+    infrun_debug_printf ("step_over_info_valid_p=%d, schedlock_applies=%d, "
+			 "prevent_new_threads=%d",
+			 step_over_info_valid_p (),
+			 schedlock_applies (cur_thr),
+			 prevent_new_threads);
+    ::prevent_new_threads (prevent_new_threads, resume_target, resume_ptid.pid (),
+			   "proceeding");
+#endif
     disable_commit_resumed.reset_and_commit ();
   }
 
@@ -3328,6 +3464,12 @@ init_wait_for_inferior (void)
   nullify_last_target_wait_ptid ();
 
   previous_inferior_ptid = inferior_ptid;
+#ifdef PTG_PPU_GDB
+  if (inferior_ptid != null_ptid)
+    previous_lane = inferior_thread ()->current_simd_lane ();
+  else
+    previous_lane = -1;
+#endif
 }
 
 
@@ -4278,7 +4420,7 @@ adjust_pc_after_break (struct thread_info *thread,
      generates these signals at breakpoints (the code has been in GDB since at
      least 1992) so I can not guess how to handle them here.
 
-     In earlier versions of GDB, a target with 
+     In earlier versions of GDB, a target with
      gdbarch_have_nonsteppable_watchpoint would have the PC after hitting a
      watchpoint affected by gdbarch_decr_pc_after_break.  I haven't found any
      target with both of these set in GDB history, and it seems unlikely to be
@@ -4377,7 +4519,7 @@ adjust_pc_after_break (struct thread_info *thread,
 	 differentiate between the two, as the latter needs adjusting
 	 but the former does not.
 
-	 The SIGTRAP can be due to a completed hardware single-step only if 
+	 The SIGTRAP can be due to a completed hardware single-step only if
 	  - we didn't insert software single-step breakpoints
 	  - this thread is currently being stepped
 
@@ -4909,7 +5051,11 @@ handle_one (const wait_one_event &event)
 /* See infrun.h.  */
 
 void
+#ifdef PTG_PPU_GDB
+stop_all_threads (const char *reason)
+#else
 stop_all_threads (void)
+#endif
 {
   /* We may need multiple passes to discover all threads.  */
   int pass;
@@ -4920,14 +5066,28 @@ stop_all_threads (void)
   infrun_debug_printf ("starting");
 
   scoped_restore_current_thread restore_thread;
-
+#ifdef PTG_PPU_GDB
+  /* Enable thread events of all targets: if a thread spawns another thread
+     we'll get an event and both the "parent" and "child" will be stopped,
+     allowing us to converge towards all threads being stopped.  Also, if a
+     thread exits just before we try to stop it, we'll get notified, so we won't
+     wait forever for a stop of a thread that doesn't exist anymore.  */
+#else
   /* Enable thread events of all targets.  */
+#endif
   for (auto *target : all_non_exited_process_targets ())
     {
       switch_to_target_no_thread (target);
       target_thread_events (true);
     }
-
+#ifdef PTG_PPU_GDB
+  /* Prevent targets from spuriously creating new threads.  Again, this allows
+     us to converge towards all threads stopped.  Note that unlike thread
+     events, we leave this set after returning so that no new threads appear
+     during the window of time where all threads are stopped (during the time
+     the user is at the prompt in all-stop, for example).   */
+  prevent_new_threads (true, nullptr, -1, reason);
+#endif
   SCOPE_EXIT
     {
       /* Disable thread events of all targets.  */
@@ -5459,7 +5619,11 @@ handle_inferior_event (struct execution_control_state *ecs)
 	   enforced during gdbarch validation to support architectures
 	   which support displaced stepping but not forks.  */
 	if (ecs->ws.kind () == TARGET_WAITKIND_FORKED
+#ifdef PTG_PPU_GDB
+	    && target_supports_displaced_stepping (ecs->event_thread))
+#else
 	    && gdbarch_supports_displaced_stepping (gdbarch))
+#endif
 	  gdbarch_displaced_step_restore_all_in_ptid
 	    (gdbarch, parent_inf, ecs->ws.child_ptid ());
 
@@ -5827,8 +5991,18 @@ finish_step_over (struct execution_control_state *ecs)
       /* If we're stepping over a breakpoint with all threads locked,
 	 then only the thread that was stepped should be reporting
 	 back an event.  */
+#ifdef PTG_PPU_GDB
+      /* if ptid is ppu && pc is blksync, don't expect to assert, ppu-gdb
+       * will switch focus random */
+      ptid_t ptid = ecs->event_thread->ptid;
+      bool is_ppu_ptid = ptid.pid () != 1 && ptid.lwp () == 1;
+      if (!is_ppu_ptid)
+	{
+	  gdb_assert (ecs->event_thread->control.trap_expected);
+	}
+#else
       gdb_assert (ecs->event_thread->control.trap_expected);
-
+#endif
       clear_step_over_info ();
     }
 
@@ -5859,7 +6033,12 @@ finish_step_over (struct execution_control_state *ecs)
       insert_breakpoints ();
 
       restart_threads (ecs->event_thread);
-
+#ifdef PTG_PPU_GDB
+      /* Now that breakpoints are re-inserted, it's safe to allow the target to
+         spawn new random threads.
+	 FIXME: we might want to use some filter here */
+      prevent_new_threads (false, nullptr, -1, "finish step over");
+#endif
       /* If we have events pending, go through handle_inferior_event
 	 again, picking up a pending event at random.  This avoids
 	 thread starvation.  */
@@ -6183,8 +6362,8 @@ handle_signal_stop (struct execution_control_state *ecs)
 	  /* The user issued a step when stopped at a breakpoint.
 	     Maybe we should stop, maybe we should not - the delay
 	     slot *might* correspond to a line of source.  In any
-	     case, don't decide that here, just set 
-	     ecs->stepping_over_breakpoint, making sure we 
+	     case, don't decide that here, just set
+	     ecs->stepping_over_breakpoint, making sure we
 	     single-step again before breakpoints are re-inserted.  */
 	  ecs->event_thread->stepping_over_breakpoint = 1;
 	}
@@ -6310,7 +6489,23 @@ handle_signal_stop (struct execution_control_state *ecs)
       random_signal = 1;
       infrun_debug_printf ("user-requested stop");
     }
-
+#ifdef PTG_PPU_GDB
+  /* PPU - autostep
+     Check if we just finished autostepping and should resume from
+     this point on.  */
+  /* If we're handling PPU autostep, update its state.  */
+  int finished_autostepping = 0;
+  ptid_t ptid = ecs->event_thread->ptid;
+  bool is_ppu_ptid = ptid.pid () != 1 && ptid.lwp () == 1;
+  if (!random_signal && ppu_get_autostep_pending () && is_ppu_ptid)
+    {
+      /* Update the autostep state.  */
+      ppu_update_autostep_state (ecs->event_thread->stop_pc ());
+      finished_autostepping = !ppu_get_autostep_pending ();
+    }
+  if (random_signal)
+    random_signal = !finished_autostepping;
+#endif
   /* For the program's own signals, act according to
      the signal handling tables.  */
 
@@ -6423,6 +6618,40 @@ handle_signal_stop (struct execution_control_state *ecs)
     }
 
   process_event_stop_test (ecs);
+#ifdef PTG_PPU_GDB
+}
+
+/* Switch to an active lane that caused the stop.  If we stopped for a
+   breakpoint, use the breakpoint's lane mask to determine candidate
+   active lanes, as it may have been further restricted from the
+   thread's execution mask.  Otherwise, use the thread's execution
+   mask.  If the previous current lane is still active, do not change
+   lanes.  Otherwise, select the first active lane.  If all lanes are
+   masked out, leave the previous current lane selected.  */
+
+static void
+switch_to_active_lane (thread_info *thr)
+{
+  simd_lanes_mask_t mask;
+  if (thr->control.stop_bpstat != nullptr)
+    mask = thr->control.stop_bpstat->simd_lane_mask;
+  else
+    mask = thr->active_simd_lanes_mask ();
+
+  if (mask != 0)
+    {
+      int current_simd_lane = thr->current_simd_lane ();
+      /* If previous SIMD lane matches the SIMD lane mask, do not
+	 change it.  Otherwise, find a new one.  */
+      if (!is_simd_lane_active (mask, current_simd_lane))
+	{
+	  /* If a specific SIMD lane caused the stop, then switch the
+	     thread to this lane.  */
+	  int first_lane = find_first_active_simd_lane (mask);
+	  thr->set_current_simd_lane (first_lane);
+	}
+    }
+#endif
 }
 
 /* Come here when we've got some debug event / signal we can explain
@@ -6703,7 +6932,22 @@ process_event_stop_test (struct execution_control_state *ecs)
       keep_going (ecs);
       return;
     }
+#ifdef PTG_PPU_GDB
+  /* If this lane is divergent, keep stepping until it becomes
+     active.  */
+  if (maint_lane_divergence_support
+      && (!ecs->event_thread->is_simd_lane_active
+	  (ecs->event_thread->current_simd_lane ())))
+    {
+      infrun_debug_printf
+	("stepping divergent lane %s",
+	 target_lane_to_str (ecs->event_thread,
+			     ecs->event_thread->current_simd_lane ()).c_str ());
 
+      keep_going (ecs);
+      return;
+    }
+#endif
   /* Re-fetch current thread's frame in case the code above caused
      the frame cache to be re-initialized, making our FRAME variable
      a dangling pointer.  */
@@ -6905,10 +7149,27 @@ process_event_stop_test (struct execution_control_state *ecs)
 	{
 	  /* Any solib trampoline code can be handled in reverse
 	     by simply continuing to single-step.  We have already
-	     executed the solib function (backwards), and a few 
+	     executed the solib function (backwards), and a few
 	     steps will take us back through the trampoline to the
 	     caller.  */
 	  keep_going (ecs);
+#ifdef PTG_PPU_GDB
+	  return;
+	}
+
+      if (is_ppu_gdbarch (gdbarch))
+	{
+	  /* This always returns the sal for the inner-most frame when we
+	     are in a stack of inlined frames, even if GDB actually
+	     believes that it is in a more outer frame.  This is checked
+	     for below by calls to inline_skipped_frames.  */
+	  // stop_pc_sal = find_pc_line (ecs->event_thread->stop_pc (), 0);
+	  // ecs->event_thread->control.step_range_start = stop_pc_sal.pc;
+	  // ecs->event_thread->control.step_range_end = stop_pc_sal.end;
+	  ecs->event_thread->control.may_range_step = 1;
+	  keep_going (ecs);
+	  // end_stepping_range (ecs);
+#endif
 	  return;
 	}
 
@@ -7046,7 +7307,7 @@ process_event_stop_test (struct execution_control_state *ecs)
 	{
 	  /* Any solib trampoline code can be handled in reverse
 	     by simply continuing to single-step.  We have already
-	     executed the solib function (backwards), and a few 
+	     executed the solib function (backwards), and a few
 	     steps will take us back through the trampoline to the
 	     caller.  */
 	  keep_going (ecs);
@@ -7060,7 +7321,7 @@ process_event_stop_test (struct execution_control_state *ecs)
 	  symtab_and_line sr_sal;
 	  sr_sal.pc = ecs->stop_func_start;
 	  sr_sal.pspace = get_frame_program_space (frame);
-	  insert_step_resume_breakpoint_at_sal (gdbarch, 
+	  insert_step_resume_breakpoint_at_sal (gdbarch,
 						sr_sal, null_frame_id);
 	  keep_going (ecs);
 	  return;
@@ -7074,7 +7335,7 @@ process_event_stop_test (struct execution_control_state *ecs)
   stop_pc_sal = find_pc_line (ecs->event_thread->stop_pc (), 0);
 
   /* NOTE: tausq/2004-05-24: This if block used to be done before all
-     the trampoline processing logic, however, there are some trampolines 
+     the trampoline processing logic, however, there are some trampolines
      that have no names, so we should do trampoline handling first.  */
   if (ecs->event_thread->control.step_over_calls == STEP_OVER_UNDEBUGGABLE
       && ecs->stop_func_name == NULL
@@ -7113,6 +7374,20 @@ process_event_stop_test (struct execution_control_state *ecs)
     {
       /* It is stepi or nexti.  We always want to stop stepping after
 	 one instruction.  */
+#ifdef PTG_PPU_GDB
+      if (is_ppu_gdbarch (gdbarch))
+	{
+	  if (ecs->event_thread->control.ppu_step_stop_pc != 0
+	      && ecs->event_thread->control.ppu_step_stop_pc
+		   != ecs->event_thread->stop_pc ()
+	      && (!ecs->event_thread->is_simd_lane_active (
+		ecs->event_thread->current_simd_lane ())))
+	    {
+	      keep_going (ecs);
+	      return;
+	    }
+	}
+#endif
       infrun_debug_printf ("stepi/nexti");
       end_stepping_range (ecs);
       return;
@@ -7259,6 +7534,9 @@ process_event_stop_test (struct execution_control_state *ecs)
   ecs->event_thread->control.step_range_start = stop_pc_sal.pc;
   ecs->event_thread->control.step_range_end = stop_pc_sal.end;
   ecs->event_thread->control.may_range_step = 1;
+#ifdef PTG_PPU_GDB
+  ecs->event_thread->control.ppu_step_stop_pc = ecs->event_thread->control.step_range_end;
+#endif
   if (refresh_step_info)
     set_step_info (ecs->event_thread, frame, stop_pc_sal);
 
@@ -7913,12 +8191,12 @@ check_exception_resume (struct execution_control_state *ecs,
 
       /* The exception breakpoint is a thread-specific breakpoint on
 	 the unwinder's debug hook, declared as:
-	 
+
 	 void _Unwind_DebugHook (void *cfa, void *handler);
-	 
+
 	 The CFA argument indicates the frame to which control is
 	 about to be transferred.  HANDLER is the destination PC.
-	 
+
 	 We ignore the CFA and set a temporary breakpoint at HANDLER.
 	 This is not extremely efficient but it avoids issues in gdb
 	 with computing the DWARF CFA, and it also works even in weird
@@ -7957,7 +8235,11 @@ stop_waiting (struct execution_control_state *ecs)
   /* If all-stop, but there exists a non-stop target, stop all
      threads now that we're presenting the stop to the user.  */
   if (!non_stop && exists_non_stop_target ())
+#ifdef PTG_PPU_GDB
+    stop_all_threads ("all-stop stop");
+#else
     stop_all_threads ();
+#endif
 }
 
 /* Like keep_going, but passes the signal to the inferior, even if the
@@ -8057,8 +8339,11 @@ keep_going_pass_signal (struct execution_control_state *ecs)
 	 we're about to step over, otherwise other threads could miss
 	 it.  */
       if (step_over_info_valid_p () && target_is_non_stop_p ())
+#ifdef PTG_PPU_GDB
+	stop_all_threads ("starting in-line step-over");
+#else
 	stop_all_threads ();
-
+#endif
       /* Stop stepping if inserting breakpoints fails.  */
       try
 	{
@@ -8122,6 +8407,9 @@ static void
 end_stepping_range (struct execution_control_state *ecs)
 {
   ecs->event_thread->control.stop_step = 1;
+#ifdef PTG_PPU_GDB
+  ecs->event_thread->control.ppu_step_stop_pc = 0;
+#endif
   stop_waiting (ecs);
 }
 
@@ -8351,6 +8639,9 @@ maybe_remove_breakpoints (void)
 {
   if (!breakpoints_should_be_inserted_now () && target_has_execution ())
     {
+#ifdef PTG_PPU_GDB
+      prevent_new_threads (true, nullptr, -1, "removing breakpoints");
+#endif
       if (remove_breakpoints ())
 	{
 	  target_terminal::ours_for_output ();
@@ -8470,10 +8761,27 @@ normal_stop (void)
      output is emitted before e.g., "Program received signal FOO",
      instead of after.  */
   update_thread_list ();
+#ifdef PTG_PPU_GDB
+  if (target_has_execution ()
+      && last.kind () != TARGET_WAITKIND_SIGNALLED
+      && last.kind () != TARGET_WAITKIND_EXITED
+      && last.kind () != TARGET_WAITKIND_NO_RESUMED)
+    switch_to_active_lane (inferior_thread ());
 
   if (last.kind () == TARGET_WAITKIND_STOPPED && stopped_by_random_signal)
-    gdb::observers::signal_received.notify (inferior_thread ()->stop_signal ());
+    {
+      gdb::observers::signal_received.notify (inferior_thread ()->stop_signal ());
 
+      /* PPU - autostep
+	 Check if this random signal stopped autostepping.  If so, print its
+	 report.  */
+      if (ppu_get_autostep_pending ())
+	ppu_autostep_print_exception ();
+    }
+#else
+  if (last.kind () == TARGET_WAITKIND_STOPPED && stopped_by_random_signal)
+    gdb::observers::signal_received.notify (inferior_thread ()->stop_signal ());
+#endif
   /* As with the notification of thread events, we want to delay
      notifying the user that we've switched thread context until
      the inferior actually stops.
@@ -8491,12 +8799,48 @@ normal_stop (void)
      after this event is handled, so we're not really switching, only
      informing of a stop.  */
   if (!non_stop
+#ifndef PTG_PPU_GDB
       && previous_inferior_ptid != inferior_ptid
+#endif
       && target_has_execution ()
       && last.kind () != TARGET_WAITKIND_SIGNALLED
       && last.kind () != TARGET_WAITKIND_EXITED
       && last.kind () != TARGET_WAITKIND_NO_RESUMED)
     {
+#ifdef PTG_PPU_GDB
+      thread_info *thr = inferior_thread ();
+
+      SWITCH_THRU_ALL_UIS ()
+	{
+	  target_terminal::ours_for_output ();
+
+	  if (thr->has_simd_lanes ())
+	    {
+	      int lane = thr->current_simd_lane ();
+	      ppu_print_message_focus (false);
+	      if (previous_inferior_ptid != inferior_ptid
+		  || previous_lane != inferior_thread ()->current_simd_lane ())
+	      printf_filtered (_("[Switching to thread %s, lane %d (%s)]\n"),
+			       print_thread_id (thr), lane,
+			       target_lane_to_str (thr, lane).c_str ());
+	    }
+	  else
+	    {
+	      ppu_print_message_focus (false);
+	      if (previous_inferior_ptid != inferior_ptid
+		  || previous_lane != inferior_thread ()->current_simd_lane ())
+	      printf_filtered (_("[Switching to thread %s (%s)]\n"),
+			       print_thread_id (thr),
+			       target_pid_to_str (thr->ptid).c_str ());
+	    }
+
+	  warn_if_current_lane_is_inactive ();
+
+	  annotate_thread_changed ();
+	}
+      previous_inferior_ptid = inferior_ptid;
+      previous_lane = thr->current_simd_lane ();
+#else
       SWITCH_THRU_ALL_UIS ()
 	{
 	  target_terminal::ours_for_output ();
@@ -8505,6 +8849,7 @@ normal_stop (void)
 	  annotate_thread_changed ();
 	}
       previous_inferior_ptid = inferior_ptid;
+#endif
     }
 
   if (last.kind () == TARGET_WAITKIND_NO_RESUMED)
@@ -9633,7 +9978,7 @@ By default, the debugger will use the same inferior."),
 			show_follow_exec_mode_string,
 			&setlist, &showlist);
 
-  add_setshow_enum_cmd ("scheduler-locking", class_run, 
+  add_setshow_enum_cmd ("scheduler-locking", class_run,
 			scheduler_enums, &scheduler_mode, _("\
 Set mode for locking scheduler during execution."), _("\
 Show mode for locking scheduler during execution."), _("\
@@ -9743,7 +10088,17 @@ or signalled."),
 			   show_observer_mode,
 			   &setlist,
 			   &showlist);
-
+#ifdef PTG_PPU_GDB
+  add_setshow_boolean_cmd ("lane-divergence-support", class_maintenance,
+			   &maint_lane_divergence_support,  _("\
+Set lane divergence debugging support."), _("\
+Show lane divergence debugging support."), _("\
+When non-zero, lane divergence debugging is enabled."),
+			   nullptr,
+			   maint_show_lane_divergence_support,
+			   &maintenance_set_cmdlist,
+			   &maintenance_show_cmdlist);
+#endif
 #if GDB_SELF_TEST
   selftests::register_test ("infrun_thread_ptid_changed",
 			    selftests::infrun_thread_ptid_changed);

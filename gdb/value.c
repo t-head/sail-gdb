@@ -1323,9 +1323,16 @@ value_ranges_copy_adjusted (struct value *dst, int dst_bit_offset,
 
 static void
 value_contents_copy_raw (struct value *dst, LONGEST dst_offset,
+#ifdef PTG_PPU_GDB
+			 struct value *src, LONGEST src_offset,
+			 LONGEST src_bit_offset, LONGEST length)
+{
+  LONGEST src_total_bit_offset, dst_total_bit_offset, bit_length;
+#else
 			 struct value *src, LONGEST src_offset, LONGEST length)
 {
   LONGEST src_bit_offset, dst_bit_offset, bit_length;
+#endif
   struct gdbarch *arch = get_value_arch (src);
   int unit_size = gdbarch_addressable_memory_unit_size (arch);
 
@@ -1343,6 +1350,10 @@ value_contents_copy_raw (struct value *dst, LONGEST dst_offset,
 					     TARGET_CHAR_BIT * dst_offset,
 					     TARGET_CHAR_BIT * length));
 
+#ifdef PTG_PPU_GDB
+  bit_length = length * unit_size * HOST_CHAR_BIT;
+
+#endif
   /* Copy the data.  */
   gdb::array_view<gdb_byte> dst_contents
     = value_contents_all_raw (dst).slice (dst_offset * unit_size,
@@ -1350,6 +1361,26 @@ value_contents_copy_raw (struct value *dst, LONGEST dst_offset,
   gdb::array_view<const gdb_byte> src_contents
     = value_contents_all_raw (src).slice (src_offset * unit_size,
 					  length * unit_size);
+#ifdef PTG_PPU_GDB
+
+  if (src_bit_offset)
+    {
+      bool big_endian = type_byte_order (value_type (dst)) == BFD_ENDIAN_BIG;
+
+      copy_bitwise (dst_contents.data (), 0, src_contents.data (),
+		    src_bit_offset, bit_length, big_endian);
+    }
+  else
+    copy (src_contents, dst_contents);
+
+  /* Copy the meta-data, adjusted.  */
+  src_total_bit_offset = src_offset * unit_size * HOST_CHAR_BIT
+			 + src_bit_offset;
+  dst_total_bit_offset = dst_offset * unit_size * HOST_CHAR_BIT;
+
+  value_ranges_copy_adjusted (dst, dst_total_bit_offset,
+			      src, src_total_bit_offset,
+#else
   copy (src_contents, dst_contents);
 
   /* Copy the meta-data, adjusted.  */
@@ -1359,6 +1390,7 @@ value_contents_copy_raw (struct value *dst, LONGEST dst_offset,
 
   value_ranges_copy_adjusted (dst, dst_bit_offset,
 			      src, src_bit_offset,
+#endif
 			      bit_length);
 }
 
@@ -1374,12 +1406,22 @@ value_contents_copy_raw (struct value *dst, LONGEST dst_offset,
 
 void
 value_contents_copy (struct value *dst, LONGEST dst_offset,
+#ifdef PTG_PPU_GDB
+		     struct value *src, LONGEST src_offset,
+		     LONGEST src_bit_offset, LONGEST length)
+#else
 		     struct value *src, LONGEST src_offset, LONGEST length)
+#endif
 {
   if (src->lazy)
     value_fetch_lazy (src);
 
+#ifdef PTG_PPU_GDB
+  value_contents_copy_raw (dst, dst_offset, src, src_offset,
+			   src_bit_offset, length);
+#else
   value_contents_copy_raw (dst, dst_offset, src, src_offset, length);
+#endif
 }
 
 int
@@ -2810,7 +2852,12 @@ value_as_address (struct value *val)
   if (!value_type (val)->is_pointer_or_reference ()
       && gdbarch_integer_to_address_p (gdbarch))
     return gdbarch_integer_to_address (gdbarch, value_type (val),
+#ifdef PTG_PPU_GDB
+				       value_contents (val).data (),
+				       ARCH_ADDR_SPACE_ID_DEFAULT);
+#else
 				       value_contents (val).data ());
+#endif
 
   return unpack_long (value_type (val), value_contents (val).data ());
 #endif
@@ -3090,7 +3137,11 @@ value_primitive_field (struct value *arg1, LONGEST offset,
       else
 	{
 	  v = allocate_value (value_enclosing_type (arg1));
+#ifdef PTG_PPU_GDB
+	  value_contents_copy_raw (v, 0, arg1, 0, 0,
+#else
 	  value_contents_copy_raw (v, 0, arg1, 0,
+#endif
 				   TYPE_LENGTH (value_enclosing_type (arg1)));
 	}
       v->type = type;
@@ -3125,7 +3176,11 @@ value_primitive_field (struct value *arg1, LONGEST offset,
 	  v = allocate_value (type);
 	  value_contents_copy_raw (v, value_embedded_offset (v),
 				   arg1, value_embedded_offset (arg1) + offset,
+#ifdef PTG_PPU_GDB
+				   0, type_length_units (type));
+#else
 				   type_length_units (type));
+#endif
 	}
       v->offset = (value_offset (arg1) + offset
 		   + value_embedded_offset (arg1));
@@ -3477,7 +3532,11 @@ pack_long (gdb_byte *buf, struct type *type, LONGEST num)
 
 /* Pack NUM into BUF using a target format of TYPE.  */
 
+#ifdef PTG_PPU_GDB
+void
+#else
 static void
+#endif
 pack_unsigned_long (gdb_byte *buf, struct type *type, ULONGEST num)
 {
   LONGEST len;
@@ -3732,7 +3791,11 @@ value_from_component (struct value *whole, struct type *type, LONGEST offset)
       v = allocate_value (type);
       value_contents_copy (v, value_embedded_offset (v),
 			   whole, value_embedded_offset (whole) + offset,
+#ifdef PTG_PPU_GDB
+			   0, type_length_units (type));
+#else
 			   type_length_units (type));
+#endif
     }
   v->offset = value_offset (whole) + offset + value_embedded_offset (whole);
   set_value_component_location (v, whole);
@@ -3914,9 +3977,15 @@ value_fetch_lazy_memory (struct value *val)
   struct type *type = check_typedef (value_enclosing_type (val));
 
   if (TYPE_LENGTH (type))
+#ifdef PTG_PPU_GDB
+    read_value_memory (val, value_bitpos (val), value_stack (val),
+		       addr, value_contents_all_raw (val).data (),
+		       type_length_units (type));
+#else
       read_value_memory (val, 0, value_stack (val),
 			 addr, value_contents_all_raw (val).data (),
 			 type_length_units (type));
+#endif
 }
 
 /* Helper for value_fetch_lazy when the value is in a register.  */
@@ -3928,10 +3997,12 @@ value_fetch_lazy_register (struct value *val)
   int regnum;
   struct type *type = check_typedef (value_type (val));
   struct value *new_val = val, *mark = value_mark ();
+#ifndef PTG_PPU_GDB
 
   /* Offsets are not supported here; lazy register values must
      refer to the entire register.  */
   gdb_assert (value_offset (val) == 0);
+#endif
 
   while (VALUE_LVAL (new_val) == lval_register && value_lazy (new_val))
     {
@@ -3975,6 +4046,13 @@ value_fetch_lazy_register (struct value *val)
 			_("infinite loop while fetching a register"));
     }
 
+#ifdef PTG_PPU_GDB
+  /* Check if NEW_VALUE is big enough to cover
+     the expected VAL type with an offset.  */
+  gdb_assert ((TYPE_LENGTH (type) + value_offset (val))
+	      <= TYPE_LENGTH (value_type (new_val)));
+
+#endif
   /* If it's still lazy (for instance, a saved register on the
      stack), fetch it.  */
   if (value_lazy (new_val))
@@ -3983,9 +4061,15 @@ value_fetch_lazy_register (struct value *val)
   /* Copy the contents and the unavailability/optimized-out
      meta-data from NEW_VAL to VAL.  */
   set_value_lazy (val, 0);
+#ifdef PTG_PPU_GDB
+  value_contents_copy (val, value_embedded_offset (val), new_val,
+		       value_embedded_offset (new_val) + value_offset (val),
+		       value_bitpos (val), type_length_units (type));
+#else
   value_contents_copy (val, value_embedded_offset (val),
 		       new_val, value_embedded_offset (new_val),
 		       type_length_units (type));
+#endif
 
   if (frame_debug)
     {

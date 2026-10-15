@@ -205,6 +205,11 @@ struct gdbarch
   gdbarch_register_name_ftype *register_name;
   gdbarch_register_type_ftype *register_type;
   gdbarch_dummy_id_ftype *dummy_id;
+#ifdef PTG_PPU_GDB
+  gdbarch_active_lanes_mask_ftype *active_lanes_mask;
+  gdbarch_supported_lanes_count_ftype *supported_lanes_count;
+  gdbarch_used_lanes_count_ftype *used_lanes_count;
+#endif
   int deprecated_fp_regnum;
   gdbarch_push_dummy_call_ftype *push_dummy_call;
   int call_dummy_location;
@@ -225,6 +230,13 @@ struct gdbarch
   gdbarch_pointer_to_address_ftype *pointer_to_address;
   gdbarch_address_to_pointer_ftype *address_to_pointer;
   gdbarch_integer_to_address_ftype *integer_to_address;
+#ifdef PTG_PPU_GDB
+  gdbarch_address_spaces_ftype *address_spaces;
+  gdbarch_address_space_id_from_core_address_ftype *address_space_id_from_core_address;
+  gdbarch_segment_address_from_core_address_ftype *segment_address_from_core_address;
+  gdbarch_segment_address_to_core_address_ftype *segment_address_to_core_address;
+  gdbarch_dwarf_address_space_to_address_space_id_ftype *dwarf_address_space_to_address_space_id;
+#endif
   gdbarch_return_value_ftype *return_value;
   gdbarch_return_in_first_hidden_param_p_ftype *return_in_first_hidden_param_p;
   gdbarch_skip_prologue_ftype *skip_prologue;
@@ -415,6 +427,10 @@ gdbarch_alloc (const struct gdbarch_info *info,
   gdbarch->sdb_reg_to_regnum = no_op_reg_to_regnum;
   gdbarch->dwarf2_reg_to_regnum = no_op_reg_to_regnum;
   gdbarch->dummy_id = default_dummy_id;
+#ifdef PTG_PPU_GDB
+  gdbarch->supported_lanes_count = default_supported_lanes_count;
+  gdbarch->used_lanes_count = gdbarch_supported_lanes_count;
+#endif
   gdbarch->deprecated_fp_regnum = -1;
   gdbarch->call_dummy_location = AT_ENTRY_POINT;
   gdbarch->code_of_frame_writable = default_code_of_frame_writable;
@@ -590,6 +606,11 @@ verify_gdbarch (struct gdbarch *gdbarch)
     log.puts ("\n\tregister_name");
   /* Skip verify of register_type, has predicate.  */
   /* Skip verify of dummy_id, invalid_p == 0 */
+#ifdef PTG_PPU_GDB
+  /* Skip verify of active_lanes_mask, has predicate.  */
+  /* Skip verify of supported_lanes_count, invalid_p == 0 */
+  /* Skip verify of used_lanes_count, invalid_p == 0 */
+#endif
   /* Skip verify of deprecated_fp_regnum, invalid_p == 0 */
   /* Skip verify of push_dummy_call, has predicate.  */
   /* Skip verify of call_dummy_location, invalid_p == 0 */
@@ -607,6 +628,17 @@ verify_gdbarch (struct gdbarch *gdbarch)
   /* Skip verify of pointer_to_address, invalid_p == 0 */
   /* Skip verify of address_to_pointer, invalid_p == 0 */
   /* Skip verify of integer_to_address, has predicate.  */
+#ifdef PTG_PPU_GDB
+  /* Skip verify of address_spaces, has predicate.  */
+  if (gdbarch->address_space_id_from_core_address == 0)
+    gdbarch->address_space_id_from_core_address = default_address_space_id_from_core_address;
+  if (gdbarch->segment_address_from_core_address == 0)
+    gdbarch->segment_address_from_core_address = default_segment_address_from_core_address;
+  if (gdbarch->segment_address_to_core_address == 0)
+    gdbarch->segment_address_to_core_address = default_segment_address_to_core_address;
+  if (gdbarch->dwarf_address_space_to_address_space_id == 0)
+    gdbarch->dwarf_address_space_to_address_space_id = default_dwarf_address_space_to_address_space_id;
+#endif
   /* Skip verify of return_value, has predicate.  */
   /* Skip verify of return_in_first_hidden_param_p, invalid_p == 0 */
   if (gdbarch->skip_prologue == 0)
@@ -764,6 +796,14 @@ gdbarch_dump (struct gdbarch *gdbarch, struct ui_file *file)
 		      "gdbarch_dump: GDB_NM_FILE = %s\n",
 		      gdb_nm_file);
   fprintf_unfiltered (file,
+#ifdef PTG_PPU_GDB
+                      "gdbarch_dump: gdbarch_active_lanes_mask_p() = %d\n",
+                      gdbarch_active_lanes_mask_p (gdbarch));
+  fprintf_unfiltered (file,
+                      "gdbarch_dump: active_lanes_mask = <%s>\n",
+                      host_address_to_string (gdbarch->active_lanes_mask));
+  fprintf_unfiltered (file,
+#endif
                       "gdbarch_dump: addr_bit = %s\n",
                       plongest (gdbarch->addr_bit));
   fprintf_unfiltered (file,
@@ -787,6 +827,17 @@ gdbarch_dump (struct gdbarch *gdbarch, struct ui_file *file)
   fprintf_unfiltered (file,
                       "gdbarch_dump: address_class_type_flags_to_name = <%s>\n",
                       host_address_to_string (gdbarch->address_class_type_flags_to_name));
+#ifdef PTG_PPU_GDB
+  fprintf_unfiltered (file,
+                      "gdbarch_dump: address_space_id_from_core_address = <%s>\n",
+                      host_address_to_string (gdbarch->address_space_id_from_core_address));
+  fprintf_unfiltered (file,
+                      "gdbarch_dump: gdbarch_address_spaces_p() = %d\n",
+                      gdbarch_address_spaces_p (gdbarch));
+  fprintf_unfiltered (file,
+                      "gdbarch_dump: address_spaces = <%s>\n",
+                      host_address_to_string (gdbarch->address_spaces));
+#endif
   fprintf_unfiltered (file,
                       "gdbarch_dump: address_to_pointer = <%s>\n",
                       host_address_to_string (gdbarch->address_to_pointer));
@@ -1012,6 +1063,11 @@ gdbarch_dump (struct gdbarch *gdbarch, struct ui_file *file)
   fprintf_unfiltered (file,
                       "gdbarch_dump: dwarf2_reg_to_regnum = <%s>\n",
                       host_address_to_string (gdbarch->dwarf2_reg_to_regnum));
+#ifdef PTG_PPU_GDB
+  fprintf_unfiltered (file,
+                      "gdbarch_dump: dwarf_address_space_to_address_space_id = <%s>\n",
+                      host_address_to_string (gdbarch->dwarf_address_space_to_address_space_id));
+#endif
   fprintf_unfiltered (file,
                       "gdbarch_dump: ecoff_reg_to_regnum = <%s>\n",
                       host_address_to_string (gdbarch->ecoff_reg_to_regnum));
@@ -1400,6 +1456,14 @@ gdbarch_dump (struct gdbarch *gdbarch, struct ui_file *file)
                       "gdbarch_dump: sdb_reg_to_regnum = <%s>\n",
                       host_address_to_string (gdbarch->sdb_reg_to_regnum));
   fprintf_unfiltered (file,
+#ifdef PTG_PPU_GDB
+                      "gdbarch_dump: segment_address_from_core_address = <%s>\n",
+                      host_address_to_string (gdbarch->segment_address_from_core_address));
+  fprintf_unfiltered (file,
+                      "gdbarch_dump: segment_address_to_core_address = <%s>\n",
+                      host_address_to_string (gdbarch->segment_address_to_core_address));
+  fprintf_unfiltered (file,
+#endif
                       "gdbarch_dump: set_memtags = <%s>\n",
                       host_address_to_string (gdbarch->set_memtags));
   fprintf_unfiltered (file,
@@ -1505,6 +1569,11 @@ gdbarch_dump (struct gdbarch *gdbarch, struct ui_file *file)
                       "gdbarch_dump: stap_register_suffixes = %s\n",
                       pstring_list (gdbarch->stap_register_suffixes));
   fprintf_unfiltered (file,
+#ifdef PTG_PPU_GDB
+                      "gdbarch_dump: supported_lanes_count = <%s>\n",
+                      host_address_to_string (gdbarch->supported_lanes_count));
+  fprintf_unfiltered (file,
+#endif
                       "gdbarch_dump: sw_breakpoint_from_kind = <%s>\n",
                       host_address_to_string (gdbarch->sw_breakpoint_from_kind));
   fprintf_unfiltered (file,
@@ -1525,6 +1594,11 @@ gdbarch_dump (struct gdbarch *gdbarch, struct ui_file *file)
   fprintf_unfiltered (file,
                       "gdbarch_dump: unwind_sp = <%s>\n",
                       host_address_to_string (gdbarch->unwind_sp));
+#ifdef PTG_PPU_GDB
+  fprintf_unfiltered (file,
+                      "gdbarch_dump: used_lanes_count = <%s>\n",
+                      host_address_to_string (gdbarch->used_lanes_count));
+#endif
   fprintf_unfiltered (file,
                       "gdbarch_dump: valid_disassembler_options = %s\n",
                       host_address_to_string (gdbarch->valid_disassembler_options));
@@ -2413,6 +2487,66 @@ set_gdbarch_dummy_id (struct gdbarch *gdbarch,
   gdbarch->dummy_id = dummy_id;
 }
 
+#ifdef PTG_PPU_GDB
+bool
+gdbarch_active_lanes_mask_p (struct gdbarch *gdbarch)
+{
+  gdb_assert (gdbarch != NULL);
+  return gdbarch->active_lanes_mask != NULL;
+}
+
+simd_lanes_mask_t
+gdbarch_active_lanes_mask (struct gdbarch *gdbarch, thread_info *tp)
+{
+  gdb_assert (gdbarch != NULL);
+  gdb_assert (gdbarch->active_lanes_mask != NULL);
+  if (gdbarch_debug >= 2)
+    fprintf_unfiltered (gdb_stdlog, "gdbarch_active_lanes_mask called\n");
+  return gdbarch->active_lanes_mask (gdbarch, tp);
+}
+
+void
+set_gdbarch_active_lanes_mask (struct gdbarch *gdbarch,
+                               gdbarch_active_lanes_mask_ftype active_lanes_mask)
+{
+  gdbarch->active_lanes_mask = active_lanes_mask;
+}
+
+int
+gdbarch_supported_lanes_count (struct gdbarch *gdbarch, thread_info *tp)
+{
+  gdb_assert (gdbarch != NULL);
+  gdb_assert (gdbarch->supported_lanes_count != NULL);
+  if (gdbarch_debug >= 2)
+    fprintf_unfiltered (gdb_stdlog, "gdbarch_supported_lanes_count called\n");
+  return gdbarch->supported_lanes_count (gdbarch, tp);
+}
+
+void
+set_gdbarch_supported_lanes_count (struct gdbarch *gdbarch,
+                                   gdbarch_supported_lanes_count_ftype supported_lanes_count)
+{
+  gdbarch->supported_lanes_count = supported_lanes_count;
+}
+
+int
+gdbarch_used_lanes_count (struct gdbarch *gdbarch, thread_info *tp)
+{
+  gdb_assert (gdbarch != NULL);
+  gdb_assert (gdbarch->used_lanes_count != NULL);
+  if (gdbarch_debug >= 2)
+    fprintf_unfiltered (gdb_stdlog, "gdbarch_used_lanes_count called\n");
+  return gdbarch->used_lanes_count (gdbarch, tp);
+}
+
+void
+set_gdbarch_used_lanes_count (struct gdbarch *gdbarch,
+                              gdbarch_used_lanes_count_ftype used_lanes_count)
+{
+  gdbarch->used_lanes_count = used_lanes_count;
+}
+
+#endif
 int
 gdbarch_deprecated_fp_regnum (struct gdbarch *gdbarch)
 {
@@ -2771,13 +2905,21 @@ gdbarch_integer_to_address_p (struct gdbarch *gdbarch)
 }
 
 CORE_ADDR
+#ifdef PTG_PPU_GDB
+gdbarch_integer_to_address (struct gdbarch *gdbarch, struct type *type, const gdb_byte *buf, arch_addr_space_id address_space_id)
+#else
 gdbarch_integer_to_address (struct gdbarch *gdbarch, struct type *type, const gdb_byte *buf)
+#endif
 {
   gdb_assert (gdbarch != NULL);
   gdb_assert (gdbarch->integer_to_address != NULL);
   if (gdbarch_debug >= 2)
     fprintf_unfiltered (gdb_stdlog, "gdbarch_integer_to_address called\n");
+#ifdef PTG_PPU_GDB
+  return gdbarch->integer_to_address (gdbarch, type, buf, address_space_id);
+#else
   return gdbarch->integer_to_address (gdbarch, type, buf);
+#endif
 }
 
 void
@@ -2785,6 +2927,100 @@ set_gdbarch_integer_to_address (struct gdbarch *gdbarch,
                                 gdbarch_integer_to_address_ftype integer_to_address)
 {
   gdbarch->integer_to_address = integer_to_address;
+#ifdef PTG_PPU_GDB
+}
+
+bool
+gdbarch_address_spaces_p (struct gdbarch *gdbarch)
+{
+  gdb_assert (gdbarch != NULL);
+  return gdbarch->address_spaces != NULL;
+}
+
+gdb::array_view<const arch_addr_space>
+gdbarch_address_spaces (struct gdbarch *gdbarch)
+{
+  gdb_assert (gdbarch != NULL);
+  gdb_assert (gdbarch->address_spaces != NULL);
+  if (gdbarch_debug >= 2)
+    fprintf_unfiltered (gdb_stdlog, "gdbarch_address_spaces called\n");
+  return gdbarch->address_spaces (gdbarch);
+}
+
+void
+set_gdbarch_address_spaces (struct gdbarch *gdbarch,
+                            gdbarch_address_spaces_ftype address_spaces)
+{
+  gdbarch->address_spaces = address_spaces;
+}
+
+arch_addr_space_id
+gdbarch_address_space_id_from_core_address (struct gdbarch *gdbarch, CORE_ADDR address)
+{
+  gdb_assert (gdbarch != NULL);
+  gdb_assert (gdbarch->address_space_id_from_core_address != NULL);
+  if (gdbarch_debug >= 2)
+    fprintf_unfiltered (gdb_stdlog, "gdbarch_address_space_id_from_core_address called\n");
+  return gdbarch->address_space_id_from_core_address (address);
+}
+
+void
+set_gdbarch_address_space_id_from_core_address (struct gdbarch *gdbarch,
+                                                gdbarch_address_space_id_from_core_address_ftype address_space_id_from_core_address)
+{
+  gdbarch->address_space_id_from_core_address = address_space_id_from_core_address;
+}
+
+CORE_ADDR
+gdbarch_segment_address_from_core_address (struct gdbarch *gdbarch, CORE_ADDR address)
+{
+  gdb_assert (gdbarch != NULL);
+  gdb_assert (gdbarch->segment_address_from_core_address != NULL);
+  if (gdbarch_debug >= 2)
+    fprintf_unfiltered (gdb_stdlog, "gdbarch_segment_address_from_core_address called\n");
+  return gdbarch->segment_address_from_core_address (address);
+}
+
+void
+set_gdbarch_segment_address_from_core_address (struct gdbarch *gdbarch,
+                                               gdbarch_segment_address_from_core_address_ftype segment_address_from_core_address)
+{
+  gdbarch->segment_address_from_core_address = segment_address_from_core_address;
+}
+
+CORE_ADDR
+gdbarch_segment_address_to_core_address (struct gdbarch *gdbarch, arch_addr_space_id address_space_id, CORE_ADDR address)
+{
+  gdb_assert (gdbarch != NULL);
+  gdb_assert (gdbarch->segment_address_to_core_address != NULL);
+  if (gdbarch_debug >= 2)
+    fprintf_unfiltered (gdb_stdlog, "gdbarch_segment_address_to_core_address called\n");
+  return gdbarch->segment_address_to_core_address (address_space_id, address);
+}
+
+void
+set_gdbarch_segment_address_to_core_address (struct gdbarch *gdbarch,
+                                             gdbarch_segment_address_to_core_address_ftype segment_address_to_core_address)
+{
+  gdbarch->segment_address_to_core_address = segment_address_to_core_address;
+}
+
+arch_addr_space_id
+gdbarch_dwarf_address_space_to_address_space_id (struct gdbarch *gdbarch, LONGEST dwarf_addr_space)
+{
+  gdb_assert (gdbarch != NULL);
+  gdb_assert (gdbarch->dwarf_address_space_to_address_space_id != NULL);
+  if (gdbarch_debug >= 2)
+    fprintf_unfiltered (gdb_stdlog, "gdbarch_dwarf_address_space_to_address_space_id called\n");
+  return gdbarch->dwarf_address_space_to_address_space_id (dwarf_addr_space);
+}
+
+void
+set_gdbarch_dwarf_address_space_to_address_space_id (struct gdbarch *gdbarch,
+                                                     gdbarch_dwarf_address_space_to_address_space_id_ftype dwarf_address_space_to_address_space_id)
+{
+  gdbarch->dwarf_address_space_to_address_space_id = dwarf_address_space_to_address_space_id;
+#endif
 }
 
 bool

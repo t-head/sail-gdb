@@ -133,6 +133,7 @@ elf_symfile_segments (bfd *abfd)
 	    break;
 	  }
 
+#ifndef PTG_PPU_GDB
       /* We should have found a segment for every non-empty section.
 	 If we haven't, we will not relocate this section by any
 	 offsets we apply to the segments.  As an exception, do not
@@ -151,6 +152,7 @@ elf_symfile_segments (bfd *abfd)
 	  && (bfd_section_flags (sect) & SEC_LOAD) != 0)
 	warning (_("Loadable section \"%s\" outside of ELF segments\n  in %s"),
 		 bfd_section_name (sect), bfd_get_filename (abfd));
+#endif
     }
 
   return data;
@@ -218,6 +220,16 @@ record_minimal_symbol (minimal_symbol_reader &reader,
   if ((objfile->flags & OBJF_MAINLINE) == 0
       && (ms_type == mst_data || ms_type == mst_bss))
     result->maybe_copied = 1;
+#ifdef PTG_PPU_GDB
+
+  /* PPU-GDB only */
+  if (gdbarch_bfd_arch_info (gdbarch)->arch == bfd_arch_ppu) {
+        if (ms_type == mst_text || ms_type == mst_file_text
+      || ms_type == mst_text_gnu_ifunc) {
+        result->section_offset = objfile->section_offsets[section_index];
+      }
+  }
+#endif
 
   return result;
 }

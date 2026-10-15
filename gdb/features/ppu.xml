@@ -1,0 +1,14 @@
+<?xml version="1.0"?>
+<!-- Copyright (C) 2022-2026 Free Software Foundation, Inc.
+     Copyright (C) 2022-2026 T-Head (Shanghai) Semiconductor Co., Ltd.
+
+     Copying and distribution of this file, with or without modification,
+     are permitted in any medium without royalty provided the copyright
+     notice and this notice are preserved.  -->
+
+<!DOCTYPE target SYSTEM "gdb-target.dtd">
+<target>
+  <architecture>ppu</architecture>
+  <osabi>GNU/Linux</osabi>
+  <xi:include href="ppu-core.xml"/>
+</target>

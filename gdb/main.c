@@ -96,6 +96,11 @@ int batch_silent = 0;
 int return_child_result = 0;
 int return_child_result_value = -1;
 
+#ifdef PTG_PPU_GDB
+/* device_id for attach */
+extern int device_id;
+#endif
+
 
 /* GDB as it has been invoked from the command line (i.e. argv[0]).  */
 static char *gdb_program_name;
@@ -197,6 +202,78 @@ relocate_gdb_directory (const char *initial, bool relocatable)
 
   return dir;
 }
+
+#ifdef PTG_PPU_GDB
+static std::string
+ppu_relocate_path (const char *progname, const char *initial, bool relocatable)
+{
+  if (relocatable)
+    {
+      /* check ppu_sdk env first */
+      char *ppu_sdk_path = getenv ("PPU_SDK");
+      if (ppu_sdk_path) {
+        const std::string gdb_data_directory = std::string(ppu_sdk_path) + "/share/gdb";
+        return gdb_data_directory;
+      }
+
+      std::string gdb_input = "which " + std::string { progname } + " 2> /dev/null";
+      /* Determine the python version by calling out to python3 */
+      FILE *gdb_vers_file = popen (gdb_input.c_str (), "r");
+      if (!gdb_vers_file)
+       {
+	        return initial;
+       }
+      /* Cleanup for me please. */
+      auto cleanup = make_scope_exit ([&] () { pclose (gdb_vers_file); });
+
+      /* Read the version string */
+      char gdb_vers_buf[BUFSIZ] = {};
+      if (!fgets (gdb_vers_buf, BUFSIZ, gdb_vers_file))
+        {
+	        return initial;
+        }
+      const std::string gdb_realpath {gdb_vers_buf};
+      std::string gdb_bin_path = gdb_realpath.substr (0, gdb_realpath.find_last_of ('/'));
+      std::string gdb_prefix = gdb_bin_path.substr (0, gdb_bin_path.find_last_of ('/'));
+      const std::string gdb_data_directory = gdb_prefix + "/share/gdb";
+      return gdb_data_directory;
+    }
+  return initial;
+}
+
+/* Like relocate_path, but specifically checks for a directory.
+   INITIAL is relocated according to the rules of relocate_path.  If
+   the result is a directory, it is used; otherwise, INITIAL is used.
+   The chosen directory is then canonicalized using lrealpath.  */
+
+static std::string
+ppu_relocate_gdb_directory (const char *initial, bool relocatable)
+{
+  std::string dir = ppu_relocate_path (gdb_program_name, initial, relocatable);
+  if (!dir.empty ())
+    {
+      struct stat s;
+
+      if (stat (dir.c_str (), &s) != 0 || !S_ISDIR (s.st_mode))
+	{
+	  dir.clear ();
+	}
+    }
+  if (dir.empty ())
+    dir = initial;
+
+  /* Canonicalize the directory.  */
+  if (!dir.empty ())
+    {
+      gdb::unique_xmalloc_ptr<char> canon_sysroot (lrealpath (dir.c_str ()));
+
+      if (canon_sysroot)
+	dir = canon_sysroot.get ();
+    }
+
+  return dir;
+}
+#endif
 
 /* Given a gdbinit path in FILE, adjusts it according to the gdb_datadir
    parameter if it is in the data dir, or passes it through relocate_path
@@ -719,8 +796,13 @@ captured_main_1 (struct captured_main_args *context)
   debug_file_directory
     = relocate_gdb_directory (DEBUGDIR, DEBUGDIR_RELOCATABLE);
 
+#ifdef PTG_PPU_GDB
+  gdb_datadir = ppu_relocate_gdb_directory (GDB_DATADIR,
+					GDB_DATADIR_RELOCATABLE);
+#else
   gdb_datadir = relocate_gdb_directory (GDB_DATADIR,
 					GDB_DATADIR_RELOCATABLE);
+#endif
 
 #ifdef WITH_PYTHON_LIBDIR
   python_libdir = relocate_gdb_directory (WITH_PYTHON_LIBDIR,
@@ -758,6 +840,9 @@ captured_main_1 (struct captured_main_args *context)
       OPT_EIX,
       OPT_EIEX,
       OPT_READNOW,
+#ifdef PTG_PPU_GDB
+      OPT_PPU_USE_LOCKFILE,
+#endif
       OPT_READNEVER
     };
     /* This struct requires int* in the struct, but write_files is a bool.
@@ -835,6 +920,10 @@ captured_main_1 (struct captured_main_args *context)
       {"args", no_argument, &set_args, 1},
       {"l", required_argument, 0, 'l'},
       {"return-child-result", no_argument, &return_child_result, 1},
+#ifdef PTG_PPU_GDB
+       {"deviceid", required_argument, 0, 'P'},
+      {"ppu-use-lockfile", required_argument, 0, OPT_PPU_USE_LOCKFILE},
+#endif
       {0, no_argument, 0, 0}
     };
 
@@ -895,6 +984,11 @@ captured_main_1 (struct captured_main_args *context)
 	    xfree (interpreter_p);
 	    interpreter_p = xstrdup (INTERP_CONSOLE);
 	    break;
+#ifdef PTG_PPU_GDB
+	  case 'P':
+	    device_id = strtoul (optarg, NULL, 10);
+	    break;
+#endif
 	  case 'f':
 	    annotation_level = 1;
 	    break;
@@ -1004,6 +1098,15 @@ captured_main_1 (struct captured_main_args *context)
 	      validate_readnow_readnever ();
 	    }
 	    break;
+#ifdef PTG_PPU_GDB
+	  case OPT_PPU_USE_LOCKFILE:
+	    {
+	      /* Whether ppu-gdb should create a global lock file */
+	      extern bool ptg_use_lockfile;
+	      ptg_use_lockfile = (atoi (optarg) != 0);
+	      break;
+	    }
+#endif
 
 	  case OPT_READNEVER:
 	    {
@@ -1442,6 +1545,17 @@ Output and user interface control:\n\n\
   -q, --quiet, --silent\n\
 		     Do not print version number on startup.\n\n\
 "), stream);
+#ifdef PTG_PPU_GDB
+  fputs_unfiltered (_("\
+PPU-specific options:\n\n\
+"), stream);
+  fputs_unfiltered (_("\
+  --ppu-use-lockfile=VALUE\n\
+                     If VALUE == 1, create a lock file for ppu-gdb.\n\
+                     Default behavior is to create a lock file.\n\
+  --deviceid=val     Attach to running deivce logical id. get logical id from ppu-smi \n\n\
+"), stream);
+#endif
   fputs_unfiltered (_("\
 Operating modes:\n\n\
   --batch            Exit after processing options.\n\

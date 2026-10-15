@@ -136,7 +136,23 @@ extern mi_cmd_argv_ftype mi_cmd_enable_pretty_printing;
 extern mi_cmd_argv_ftype mi_cmd_enable_frame_filters;
 extern mi_cmd_argv_ftype mi_cmd_var_set_update_range;
 extern mi_cmd_argv_ftype mi_cmd_complete;
-
+#ifdef PTG_PPU_GDB
+extern mi_cmd_argv_ftype mi_cmd_ppu_info_devices;
+extern mi_cmd_argv_ftype mi_cmd_ppu_info_cus;
+extern mi_cmd_argv_ftype mi_cmd_ppu_info_warps;
+extern mi_cmd_argv_ftype mi_cmd_ppu_info_lanes;
+extern mi_cmd_argv_ftype mi_cmd_ppu_info_kernels;
+extern mi_cmd_argv_ftype mi_cmd_ppu_info_blocks;
+extern mi_cmd_argv_ftype mi_cmd_ppu_info_threads;
+#if 0
+extern mi_cmd_argv_ftype mi_cmd_ppu_info_tsm;
+#endif
+// extern mi_cmd_argv_ftype mi_cmd_ppu_info_launch_trace;
+// extern mi_cmd_argv_ftype mi_cmd_ppu_info_launch_children;
+// extern mi_cmd_argv_ftype mi_cmd_ppu_info_contexts;
+extern mi_cmd_argv_ftype mi_cmd_ppu_focus_query;
+extern mi_cmd_argv_ftype mi_cmd_ppu_focus_switch;
+#endif
 /* Description of a single command.  */
 
 struct mi_cli

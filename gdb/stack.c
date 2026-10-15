@@ -1365,12 +1365,40 @@ print_frame (const frame_print_options &fp_opts,
     annotate_frame_function_name ();
 
     string_file stb;
+#ifdef PTG_PPU_GDB
+    bool is_misc = false;
+    std::string device_func_name;
+    std::string kernel_func_name;
+    if (funname) {
+      std::string copy_name = funname.get ();
+      size_t split_pos = copy_name.find('.');
+      device_func_name = copy_name.substr(0, split_pos);
+      kernel_func_name = copy_name.substr(split_pos + 1);
+      for (std::string &kernel : ppu_kernel_entry_names)
+        {
+          if (kernel == kernel_func_name)
+            {
+              is_misc = true;
+              break;
+            }
+        }
+    }
+    if (!is_misc) {
+      fputs_filtered (funname ? funname.get () : "??", &stb);
+      uiout->field_stream ("func", stb, function_name_style.style ());
+      uiout->wrap_hint ("   ");
+      annotate_frame_args ();
+
+      uiout->text (" (");
+    }
+#else
     fputs_filtered (funname ? funname.get () : "??", &stb);
     uiout->field_stream ("func", stb, function_name_style.style ());
     uiout->wrap_hint ("   ");
     annotate_frame_args ();
 
     uiout->text (" (");
+#endif
     if (print_args)
       {
 	int numargs;
@@ -1398,6 +1426,25 @@ print_frame (const frame_print_options &fp_opts,
 	    }
 	QUIT;
       }
+#ifdef PTG_PPU_GDB
+    if (is_misc) {
+      /*  func_2(int*, int*, int*) [clone kernel1(int*, int*, int*)] () */
+      auto demangled_device = language_demangle (language_def (language_cplus),
+        device_func_name.c_str (), DMGL_ANSI | DMGL_PARAMS);
+      std::string device_func = demangled_device ? demangled_device.get() : device_func_name;
+      auto demangled_kernel = language_demangle (language_def (language_cplus),
+        kernel_func_name.c_str (), DMGL_ANSI | DMGL_PARAMS);
+      fputs_filtered (device_func.c_str (), &stb);
+      fputs_filtered (" [clone ", &stb);
+      fputs_filtered (demangled_kernel.get (), &stb);
+      fputs_filtered ("]", &stb);
+      uiout->field_stream ("func", stb, function_name_style.style ());
+      uiout->wrap_hint ("   ");
+      annotate_frame_args ();
+
+      uiout->text (" (");
+    }
+#endif
     uiout->text (")");
     if (print_what != SHORT_LOCATION && sal.symtab)
       {
@@ -2744,6 +2791,10 @@ return_command (const char *retval_exp, int from_tty)
   thisframe = get_selected_frame ("No selected frame.");
   thisfun = get_frame_function (thisframe);
   gdbarch = get_frame_arch (thisframe);
+#ifdef PTG_PPU_GDB
+  if (is_ppu_gdbarch (gdbarch))
+    error (_ ("return command doesn't support in ppu device\n"));
+#endif
 
   if (get_frame_type (get_current_frame ()) == INLINE_FRAME)
     error (_("Can not force return from an inlined function."));

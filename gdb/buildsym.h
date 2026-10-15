@@ -407,4 +407,9 @@ extern void add_symbol_to_list (struct symbol *symbol,
 extern struct symbol *find_symbol_in_list (struct pending *list,
 					   char *name, int length);
 
+#ifdef PTG_PPU_GDB
+/* Support for detecting host shadow functions */
+extern void ppu_find_objfile_host_shadow_functions (struct objfile *objfile);
+#endif
+
 #endif /* defined (BUILDSYM_H) */

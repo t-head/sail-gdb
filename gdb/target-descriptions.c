@@ -507,10 +507,12 @@ target_desc_info_free (struct target_desc_info *tdesc_info)
 {
   delete tdesc_info;
 }
+#ifndef PTG_PPU_GDB
 
 /* The string manipulated by the "set tdesc filename ..." command.  */
 
 static std::string tdesc_filename_cmd_string;
+#endif
 
 /* Fetch the current target's description, and switch the current
    architecture to one which incorporates that description.  */
@@ -1281,6 +1283,26 @@ set_tdesc_osabi (struct target_desc *target_desc, enum gdb_osabi osabi)
 static struct cmd_list_element *tdesc_set_cmdlist, *tdesc_show_cmdlist;
 static struct cmd_list_element *tdesc_unset_cmdlist;
 
+#ifdef PTG_PPU_GDB
+/* Setter for the "tdesc filename" setting.  */
+
+static void
+set_tdesc_filename (const std::string &value)
+{
+  target_desc_info *tdesc_info = get_tdesc_info (current_inferior ());
+
+  tdesc_info->filename = value;
+  target_clear_description ();
+  target_find_description ();
+}
+
+/* Getter for the "tdesc filename" setting.  */
+
+static const std::string &
+get_tdesc_filename ()
+{
+  return get_tdesc_info (current_inferior ())->filename;
+#else
 /* Helper functions for the CLI commands.  */
 
 static void
@@ -1293,6 +1315,7 @@ set_tdesc_filename_cmd (const char *args, int from_tty,
 
   target_clear_description ();
   target_find_description ();
+#endif
 }
 
 static void
@@ -1300,6 +1323,14 @@ show_tdesc_filename_cmd (struct ui_file *file, int from_tty,
 			 struct cmd_list_element *c,
 			 const char *value)
 {
+#ifdef PTG_PPU_GDB
+  if (strlen (value) != 0)
+    fprintf_filtered (file, _("The target description will be read from \"%s\".\n"),
+		      value);
+  else
+    fprintf_filtered (file, _("The target description will be "
+			      "read from the target.\n"));
+#else
   value = get_tdesc_info (current_inferior ())->filename.data ();
 
   if (value != NULL && *value != '\0')
@@ -1308,6 +1339,7 @@ show_tdesc_filename_cmd (struct ui_file *file, int from_tty,
   else
     printf_filtered (_("The target description will be "
 		       "read from the target.\n"));
+#endif
 }
 
 static void
@@ -1974,13 +2006,20 @@ Unset target description specific variables."),
 			0 /* allow-unknown */, &unsetlist);
 
   add_setshow_filename_cmd ("filename", class_obscure,
+#ifndef PTG_PPU_GDB
 			    &tdesc_filename_cmd_string,
+#endif
 			    _("\
 Set the file to read for an XML target description."), _("\
 Show the file to read for an XML target description."), _("\
 When set, GDB will read the target description from a local\n\
 file instead of querying the remote target."),
+#ifdef PTG_PPU_GDB
+			    set_tdesc_filename,
+			    get_tdesc_filename,
+#else
 			    set_tdesc_filename_cmd,
+#endif
 			    show_tdesc_filename_cmd,
 			    &tdesc_set_cmdlist, &tdesc_show_cmdlist);
 

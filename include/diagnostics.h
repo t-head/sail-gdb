@@ -86,6 +86,12 @@
 #  define DIAGNOSTIC_ERROR_SWITCH DIAGNOSTIC_ERROR ("-Wswitch")
 # endif
 
+#ifdef PTG_PPU_GDB
+# if __GNUC__ >= 13
+# define DIAGNOSTIC_IGNORE_SELF_MOVE DIAGNOSTIC_IGNORE ("-Wself-move")
+# endif
+
+#endif
 #endif
 
 #ifndef DIAGNOSTIC_IGNORE_SELF_MOVE

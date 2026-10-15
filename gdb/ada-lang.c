@@ -531,7 +531,11 @@ coerce_unspec_val_to_type (struct value *val, struct type *type)
       else
 	{
 	  result = allocate_value (type);
+#ifdef PTG_PPU_GDB
+	  value_contents_copy (result, 0, val, 0, 0, TYPE_LENGTH (type));
+#else
 	  value_contents_copy (result, 0, val, 0, TYPE_LENGTH (type));
+#endif
 	}
       set_value_component_location (result, val);
       set_value_bitsize (result, value_bitsize (val));

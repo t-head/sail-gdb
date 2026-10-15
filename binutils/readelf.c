@@ -2974,6 +2974,9 @@ get_machine_name (unsigned e_machine)
     case EM_BPF:		return "Linux BPF";
     case EM_GRAPHCORE_IPU:	return "Graphcore Intelligent Processing Unit";
     case EM_IMG1:		return "Imagination Technologies";
+#ifdef PTG_PPU_GDB
+    case EM_PPU:		return "T-Head PPU architecture ";
+#endif
       /* 250 */
     case EM_NFP:		return "Netronome Flow Processor";
     case EM_VE:			return "NEC Vector Engine";

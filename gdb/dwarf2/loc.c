@@ -1475,15 +1475,24 @@ dwarf2_evaluate_loc_desc_full (struct type *type, struct frame_info *frame,
   if (size == 0)
     return allocate_optimized_out_value (subobj_type);
 
+#ifndef PTG_PPU_GDB
   dwarf_expr_context ctx (per_objfile, per_cu->addr_size ());
 
+#endif
   value *retval;
   scoped_value_mark free_values;
 
   try
     {
+#ifdef PTG_PPU_GDB
+      retval
+	= dwarf2_evaluate (data, size, as_lval, per_objfile, per_cu,
+			   frame, per_cu->addr_size (), nullptr, nullptr,
+			   type, subobj_type, subobj_byte_offset);
+#else
       retval = ctx.evaluate (data, size, as_lval, per_cu, frame, nullptr,
 			     type, subobj_type, subobj_byte_offset);
+#endif
     }
   catch (const gdb_exception_error &ex)
     {
@@ -1554,6 +1563,22 @@ dwarf2_locexpr_baton_eval (const struct dwarf2_locexpr_baton *dlbaton,
 
   dwarf2_per_objfile *per_objfile = dlbaton->per_objfile;
   dwarf2_per_cu_data *per_cu = dlbaton->per_cu;
+#ifdef PTG_PPU_GDB
+
+  value *result;
+  scoped_value_mark free_values;
+  std::vector<value *> init_values;
+
+  if (push_initial_value)
+    {
+      struct type *type = address_type (per_objfile->objfile->arch (),
+					per_cu->addr_size ());
+
+      if (addr_stack != nullptr)
+	init_values.push_back (value_at_lazy (type, addr_stack->addr));
+      else
+	init_values.push_back (value_at_lazy (type, 0));
+#else
   dwarf_expr_context ctx (per_objfile, per_cu->addr_size ());
 
   value *result;
@@ -1565,12 +1590,20 @@ dwarf2_locexpr_baton_eval (const struct dwarf2_locexpr_baton *dlbaton,
 	ctx.push_address (addr_stack->addr, false);
       else
 	ctx.push_address (0, false);
+#endif
     }
 
   try
     {
+#ifdef PTG_PPU_GDB
+      result
+	= dwarf2_evaluate (dlbaton->data, dlbaton->size, true, per_objfile,
+			   per_cu, frame, per_cu->addr_size (), &init_values,
+			   addr_stack);
+#else
       result = ctx.evaluate (dlbaton->data, dlbaton->size,
 			     true, per_cu, frame, addr_stack);
+#endif
     }
   catch (const gdb_exception_error &ex)
     {
@@ -1587,9 +1620,11 @@ dwarf2_locexpr_baton_eval (const struct dwarf2_locexpr_baton *dlbaton,
       else
 	throw;
     }
+#ifndef PTG_PPU_GDB
 
   if (value_optimized_out (result))
     return 0;
+#endif
 
   if (VALUE_LVAL (result) == lval_memory)
     *valp = value_address (result);
@@ -1895,6 +1930,9 @@ dwarf2_get_symbol_read_needs (gdb::array_view<const gdb_byte> expr,
 	case DW_OP_swap:
 	case DW_OP_over:
 	case DW_OP_rot:
+#ifdef PTG_PPU_GDB
+	case DW_OP_xderef:
+#endif
 	case DW_OP_deref:
 	case DW_OP_abs:
 	case DW_OP_neg:
@@ -1920,6 +1958,13 @@ dwarf2_get_symbol_read_needs (gdb::array_view<const gdb_byte> expr,
 	case DW_OP_nop:
 	case DW_OP_GNU_uninit:
 	case DW_OP_push_object_address:
+#ifdef PTG_PPU_GDB
+	case DW_OP_LLVM_offset:
+	case DW_OP_LLVM_bit_offset:
+	case DW_OP_LLVM_undefined:
+	case DW_OP_LLVM_piece_end:
+	case DW_OP_LLVM_form_aspace_address:
+#endif
 	  break;
 
 	case DW_OP_form_tls_address:
@@ -1937,6 +1982,9 @@ dwarf2_get_symbol_read_needs (gdb::array_view<const gdb_byte> expr,
 	case DW_OP_constu:
 	case DW_OP_plus_uconst:
 	case DW_OP_piece:
+#ifdef PTG_PPU_GDB
+	case DW_OP_LLVM_offset_constu:
+#endif
 	  op_ptr = safe_skip_leb128 (op_ptr, expr_end);
 	  break;
 
@@ -1945,6 +1993,10 @@ dwarf2_get_symbol_read_needs (gdb::array_view<const gdb_byte> expr,
 	  break;
 
 	case DW_OP_bit_piece:
+#ifdef PTG_PPU_GDB
+	case DW_OP_LLVM_select_bit_piece:
+	case DW_OP_LLVM_extend:
+#endif
 	  op_ptr = safe_skip_leb128 (op_ptr, expr_end);
 	  op_ptr = safe_skip_leb128 (op_ptr, expr_end);
 	  break;
@@ -2052,6 +2104,11 @@ dwarf2_get_symbol_read_needs (gdb::array_view<const gdb_byte> expr,
 	case DW_OP_GNU_parameter_ref:
 	case DW_OP_regval_type:
 	case DW_OP_GNU_regval_type:
+#ifdef PTG_PPU_GDB
+	case DW_OP_LLVM_call_frame_entry_reg:
+	case DW_OP_LLVM_aspace_bregx:
+	case DW_OP_LLVM_push_lane:
+#endif
 	  symbol_needs = SYMBOL_NEEDS_FRAME;
 	  break;
 
@@ -3653,6 +3710,50 @@ disassemble_dwarf_expression (struct ui_file *stream,
 	  data += offset_size;
 	  fprintf_filtered (stream, " offset %s", phex_nz (ul, offset_size));
 	  break;
+#ifdef PTG_PPU_GDB
+
+	case DW_OP_LLVM_offset_constu:
+	  data = safe_read_uleb128 (data, end, &ul);
+	  fprintf_filtered (stream, " %s", pulongest (ul));
+	  break;
+
+	case DW_OP_LLVM_select_bit_piece:
+	  {
+	    uint64_t count;
+
+	    data = safe_read_uleb128 (data, end, &ul);
+	    data = safe_read_uleb128 (data, end, &count);
+	    fprintf_filtered (stream, " piece size %s (bits) pieces count %s",
+			      pulongest (ul), pulongest (count));
+	  }
+	  break;
+
+	case DW_OP_LLVM_extend:
+	  {
+	    uint64_t count;
+
+	    data = safe_read_uleb128 (data, end, &ul);
+	    data = safe_read_uleb128 (data, end, &count);
+	    fprintf_filtered (stream, " piece size %s (bits) pieces count %s",
+	                      pulongest (ul), pulongest (count));
+	  }
+	  break;
+
+	case DW_OP_LLVM_call_frame_entry_reg:
+	  data = safe_read_uleb128 (data, end, &ul);
+	  fprintf_filtered (stream, " register %s [$%s]",
+			    pulongest (ul), locexpr_regname (arch, (int) ul));
+	  break;
+
+	case DW_OP_LLVM_aspace_bregx:
+	  data = safe_read_uleb128 (data, end, &ul);
+	  data = safe_read_sleb128 (data, end, &l);
+	  fprintf_filtered (stream, " register %s [$%s] offset %s",
+			    pulongest (ul),
+			    locexpr_regname (arch, (int) ul),
+			    plongest (l));
+	  break;
+#endif
 	}
 
       fprintf_filtered (stream, "\n");

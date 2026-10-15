@@ -1009,12 +1009,14 @@ is_remote_target (process_stratum_target *target)
 static const struct program_space_key<char, gdb::xfree_deleter<char>>
   remote_pspace_data;
 
+#ifndef PTG_PPU_GDB
 /* The variable registered as the control variable used by the
    remote exec-file commands.  While the remote exec-file setting is
    per-program-space, the set/show machinery uses this as the 
    location of the remote exec-file value.  */
 static std::string remote_exec_file_var;
 
+#endif
 /* The size to align memory write packets, when practical.  The protocol
    does not guarantee any alignment, and gdb will generate short
    writes and unaligned writes, but even as a best-effort attempt this
@@ -1043,7 +1045,11 @@ static int stub_unpack_int (const char *buff, int fieldlength);
 
 struct packet_config;
 
+#ifdef PTG_PPU_GDB
+static void show_packet_config_cmd (ui_file *file, packet_config *config);
+#else
 static void show_packet_config_cmd (struct packet_config *config);
+#endif
 
 static void show_remote_protocol_packet_cmd (struct ui_file *file,
 					     int from_tty,
@@ -1347,12 +1353,38 @@ get_remote_exec_file (void)
 /* Set the remote exec file for PSPACE.  */
 
 static void
+#ifdef PTG_PPU_GDB
+set_pspace_remote_exec_file (program_space *pspace, const std::string &value)
+#else
 set_pspace_remote_exec_file (struct program_space *pspace,
 			     const char *remote_exec_file)
+#endif
 {
   char *old_file = remote_pspace_data.get (pspace);
 
   xfree (old_file);
+#ifdef PTG_PPU_GDB
+  remote_pspace_data.set (pspace, xstrdup (value.c_str ()));
+}
+
+/* Setter for the "remote exec-file" setting.  */
+
+static void
+set_remote_exec_file (const std::string &value)
+{
+  set_pspace_remote_exec_file (current_program_space, value);
+}
+
+/* Getter for the "remote exec-file" setting.  */
+
+static const std::string &
+get_remote_exec_file_std_str ()
+{
+  /* Until we convert get_remote_exec_file to return an std::string.  */
+  static std::string scratch;
+  scratch = get_remote_exec_file ();
+  return scratch;
+#else
   remote_pspace_data.set (pspace, xstrdup (remote_exec_file));
 }
 
@@ -1373,6 +1405,7 @@ show_remote_exec_file (struct ui_file *file, int from_tty,
 		       struct cmd_list_element *cmd, const char *value)
 {
   fprintf_filtered (file, "%s\n", get_remote_exec_file ());
+#endif
 }
 
 static int
@@ -1891,7 +1924,11 @@ static enum packet_support packet_config_support (struct packet_config *config);
 static enum packet_support packet_support (int packet);
 
 static void
+#ifdef PTG_PPU_GDB
+show_packet_config_cmd (ui_file *file, packet_config *config)
+#else
 show_packet_config_cmd (struct packet_config *config)
+#endif
 {
   const char *support = "internal-error";
 
@@ -1910,6 +1947,18 @@ show_packet_config_cmd (struct packet_config *config)
   switch (config->detect)
     {
     case AUTO_BOOLEAN_AUTO:
+#ifdef PTG_PPU_GDB
+      fprintf_filtered (file,
+			_("Support for the `%s' packet is auto-detected, "
+			  "currently %s.\n"),
+			config->name, support);
+      break;
+    case AUTO_BOOLEAN_TRUE:
+    case AUTO_BOOLEAN_FALSE:
+      fprintf_filtered (file,
+			_("Support for the `%s' packet is currently %s.\n"),
+			config->name, support);
+#else
       printf_filtered (_("Support for the `%s' packet "
 			 "is auto-detected, currently %s.\n"),
 		       config->name, support);
@@ -1918,6 +1967,7 @@ show_packet_config_cmd (struct packet_config *config)
     case AUTO_BOOLEAN_FALSE:
       printf_filtered (_("Support for the `%s' packet is currently %s.\n"),
 		       config->name, support);
+#endif
       break;
     }
 }
@@ -2253,7 +2303,11 @@ show_remote_protocol_packet_cmd (struct ui_file *file, int from_tty,
     {
       if (c == packet->show_cmd)
 	{
+#ifdef PTG_PPU_GDB
+	  show_packet_config_cmd (file, packet);
+#else
 	  show_packet_config_cmd (packet);
+#endif
 	  return;
 	}
     }
@@ -2296,9 +2350,13 @@ show_remote_protocol_Z_packet_cmd (struct ui_file *file, int from_tty,
   int i;
 
   for (i = 0; i < NR_Z_PACKET_TYPES; i++)
+#ifdef PTG_PPU_GDB
+    show_packet_config_cmd (file, &remote_protocol_packets[PACKET_Z0 + i]);
+#else
     {
       show_packet_config_cmd (&remote_protocol_packets[PACKET_Z0 + i]);
     }
+#endif
 }
 
 /* Returns true if the multi-process extensions are in effect.  */
@@ -4618,7 +4676,11 @@ remote_target::process_initial_stop_replies (int from_tty)
 	gdb_assert (!this->is_async_p ());
 	SCOPE_EXIT { target_async (0); };
 	target_async (1);
+#ifdef PTG_PPU_GDB
+	stop_all_threads ("remote connect");
+#else
 	stop_all_threads ();
+#endif
       }
 
       /* If all threads of an inferior were already stopped, we
@@ -15394,11 +15456,20 @@ Transfer files to and from the remote target system."),
 	   &remote_cmdlist);
 
   add_setshow_string_noescape_cmd ("exec-file", class_files,
+#ifdef PTG_PPU_GDB
+				   _("\
+Set the remote pathname for \"run\"."), _("\
+Show the remote pathname for \"run\"."), NULL,
+				   set_remote_exec_file,
+				   get_remote_exec_file_std_str,
+				   nullptr,
+#else
 				   &remote_exec_file_var, _("\
 Set the remote pathname for \"run\"."), _("\
 Show the remote pathname for \"run\"."), NULL,
 				   set_remote_exec_file,
 				   show_remote_exec_file,
+#endif
 				   &remote_set_cmdlist,
 				   &remote_show_cmdlist);
 

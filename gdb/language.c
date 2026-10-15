@@ -114,12 +114,20 @@ show_language_command (struct ui_file *file, int from_tty,
   enum language flang;		/* The language of the frame.  */
 
   if (language_mode == language_mode_auto)
+#ifdef PTG_PPU_GDB
+    fprintf_filtered (file,
+#else
     fprintf_filtered (gdb_stdout,
+#endif
 		      _("The current source language is "
 			"\"auto; currently %s\".\n"),
 		      current_language->name ());
   else
+#ifdef PTG_PPU_GDB
+    fprintf_filtered (file,
+#else
     fprintf_filtered (gdb_stdout,
+#endif
 		      _("The current source language is \"%s\".\n"),
 		      current_language->name ());
 
@@ -132,7 +140,11 @@ show_language_command (struct ui_file *file, int from_tty,
       if (flang != language_unknown
 	  && language_mode == language_mode_manual
 	  && current_language->la_language != flang)
+#ifdef PTG_PPU_GDB
+	fprintf_filtered (file, "%s\n", _(lang_frame_mismatch_warn));
+#else
 	printf_filtered ("%s\n", _(lang_frame_mismatch_warn));
+#endif
     }
 }
 
@@ -220,12 +232,20 @@ show_range_command (struct ui_file *file, int from_tty,
 			  "Unrecognized range check setting.");
 	}
 
+#ifdef PTG_PPU_GDB
+      fprintf_filtered (file,
+#else
       fprintf_filtered (gdb_stdout,
+#endif
 			_("Range checking is \"auto; currently %s\".\n"),
 			tmp);
     }
   else
+#ifdef PTG_PPU_GDB
+    fprintf_filtered (file, _("Range checking is \"%s\".\n"),
+#else
     fprintf_filtered (gdb_stdout, _("Range checking is \"%s\".\n"),
+#endif
 		      value);
 
   if (range_check == range_check_warn
@@ -296,13 +316,21 @@ show_case_command (struct ui_file *file, int from_tty,
 			  "Unrecognized case-sensitive setting.");
 	}
 
+#ifdef PTG_PPU_GDB
+      fprintf_filtered (file,
+#else
       fprintf_filtered (gdb_stdout,
+#endif
 			_("Case sensitivity in "
 			  "name search is \"auto; currently %s\".\n"),
 			tmp);
     }
   else
+#ifdef PTG_PPU_GDB
+    fprintf_filtered (file,
+#else
     fprintf_filtered (gdb_stdout,
+#endif
 		      _("Case sensitivity in name search is \"%s\".\n"),
 		      value);
 

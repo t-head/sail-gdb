@@ -68,6 +68,9 @@
 
 #include "event-top.h"
 #include <sys/stat.h>
+#ifdef PTG_PPU_GDB
+#include <ctime>
+#endif
 #include <ctype.h>
 #include "ui-out.h"
 #include "cli-out.h"
@@ -91,7 +94,11 @@ extern void initialize_all_files (void);
 /* Default command line prompt.  This is overridden in some configs.  */
 
 #ifndef DEFAULT_PROMPT
+#ifdef PTG_PPU_GDB
+#define DEFAULT_PROMPT	"(ppu-gdb) "
+#else
 #define DEFAULT_PROMPT	"(gdb) "
+#endif
 #endif
 
 struct ui_file **
@@ -1424,6 +1431,42 @@ command_line_input (const char *prompt_arg, const char *annotation_suffix)
 void
 print_gdb_version (struct ui_file *stream, bool interactive)
 {
+#ifdef PTG_PPU_GDB
+#ifndef PPU_VERSION
+/* Building via a plain configure (no build_ppu.sh): default to the
+   internal (dev) build, same as build_ppu.sh with PPU_GDB_VERSION
+   unset.  */
+#define PPU_VERSION 0
+#endif /* #ifndef PPU_VERSION */
+#if PPU_VERSION == 0
+#ifndef PPU_GDB_INTERNEL_BUILD
+#define PPU_GDB_INTERNEL_BUILD
+#endif /* #ifndef PPU_GDB_INTERNEL_BUILD*/
+#endif /* #if PPU_VERSION == 0 */
+// #define STR1(R) #R
+// #define STR2(R) STR1(R)
+  /* PPU - version information. */
+  std::time_t now = std::time (nullptr);
+  struct tm now_tm;
+  localtime_r (&now, &now_tm);
+  char ptg_copyright_currrent_year[16];
+  std::strftime (ptg_copyright_currrent_year,
+		 sizeof (ptg_copyright_currrent_year), "%Y", &now_tm);
+  uint32_t major = (PPU_VERSION >> 8) & 0xf;
+  uint32_t minor = (PPU_VERSION >> 4) & 0xf;
+  uint32_t patch = PPU_VERSION & 0xf;
+  std::string sdk_version = string_printf ("v%d.%d.%d", major, minor, patch);
+#ifdef PPU_GDB_INTERNEL_BUILD
+  sdk_version = "dev";
+#endif
+  std::string ppu_version
+    = string_printf ("PTG (R) PPU Debugger\nrelease %s, build version: "
+		     "%s\nPortions Copyright (C) 2023-%s PTG Corporation\n\n",
+		     sdk_version.c_str (), ppu_gdb_version,
+		     ptg_copyright_currrent_year);
+  fprintf_filtered (stream, "%ps",
+		    styled_string (version_style.style (), ppu_version.c_str ()));
+#endif
   /* From GNU coding standards, first line is meant to be easy for a
      program to parse, and is just canonical program name and version
      number, which starts after last space.  */

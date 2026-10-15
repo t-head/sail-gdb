@@ -41,6 +41,9 @@
 #include "objfiles.h"
 #include "cli/cli-style.h"
 #include "tui/tui-location.h"
+#ifdef PTG_PPU_GDB
+#include "valprint.h"
+#endif
 
 #include "gdb_curses.h"
 
@@ -84,6 +87,52 @@ len_without_escapes (const std::string &str)
     }
   return len;
 }
+
+#ifdef PTG_PPU_GDB
+static int
+tui_dis_print_address_symbolic (struct gdbarch *gdbarch, CORE_ADDR addr,
+				struct ui_file *stream, int do_demangle,
+				const char *leadin)
+{
+  std::string name, filename;
+  int unmapped = 0;
+  int offset = 0;
+  int line = 0;
+
+  if (build_address_symbolic (gdbarch, addr, do_demangle, false, &name,
+			      &offset, &filename, &line, &unmapped))
+    return 0;
+
+  fputs_filtered (leadin, stream);
+  if (unmapped)
+    fputs_filtered ("<*", stream);
+  else
+    fputs_filtered ("<", stream);
+  if (name.size () > 100)
+    name = name.substr (0, 100) + "...";
+  fputs_styled (name.c_str (), function_name_style.style (), stream);
+  if (offset != 0)
+    fprintf_filtered (stream, "%+d", offset);
+
+  if (unmapped)
+    fputs_filtered ("*>", stream);
+  else
+    fputs_filtered (">", stream);
+
+  return 1;
+}
+
+static void
+tui_dis_print_address (struct gdbarch *gdbarch, CORE_ADDR addr,
+		       struct string_file *stream)
+{
+  bool term_out = source_styling && gdb_stdout->can_emit_style_escape ();
+  string_file gdb_dis_out (term_out);
+  fputs_filtered (paspace (gdbarch, addr).c_str (), stream);
+  fputs_styled (paddress (gdbarch, addr), address_style.style (), stream);
+  tui_dis_print_address_symbolic (gdbarch, addr, stream, asm_demangle, " ");
+}
+#endif
 
 /* Function to disassemble up to COUNT instructions starting from address
    PC into the ASM_LINES vector (which will be emptied of any previous
@@ -135,7 +184,11 @@ tui_disassemble (struct gdbarch *gdbarch,
 
       /* And capture the address the instruction is at.  */
       tal.addr = orig_pc;
+#ifdef PTG_PPU_GDB
+      tui_dis_print_address (gdbarch, orig_pc, &gdb_dis_out);
+#else
       print_address (gdbarch, orig_pc, &gdb_dis_out);
+#endif
       tal.addr_string = std::move (gdb_dis_out.string ());
       gdb_dis_out.clear ();
 

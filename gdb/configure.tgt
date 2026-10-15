@@ -54,6 +54,15 @@ aarch64*-*-*)
 		 arch/aarch64-insn.o arch/aarch64.o  ravenscar-thread.o \
 		 aarch64-ravenscar-thread.o";;
 
+ppu*-*-*)
+    # Target: ppu
+    cpu_obs="ppu-linux-tdep.o ppu-tdep.o solib-ppu.o \
+	mi-ppu.o ppu-corelow.o arch/ppu.o ppu/ppu-lock.o\
+	ppu-autostep.o \
+	ppu/debug-agent/dbgapi-shim.o ppu/debug-agent/dbgapi-shim-cmds.o \
+	ppu/debug-agent/debug-agent.o ppu/debug-agent/debug-agent-session.o \
+	ppu/debug-agent/debug-agent-client.o ppu/debug-agent/debug-agent-runtime.o";;
+
 alpha*-*-*)
 	# Target: Alpha
 	cpu_obs="alpha-tdep.o"

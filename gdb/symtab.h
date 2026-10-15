@@ -536,6 +536,13 @@ struct general_symbol_info
      valid.  */
   unsigned int ada_mangled : 1;
 
+#ifdef PTG_PPU_GDB
+  /* Only true for CPU symbols. Is this symbol a PPU runtime host
+     shadow function. Cache if we've already checked this symbol or not */
+  unsigned int ppu_host_shadow : 1;
+  unsigned int ppu_host_shadow_checked : 1;
+#endif
+
   /* Which section is this symbol in?  This is an index into
      section_offsets for this objfile.  Negative means that the symbol
      does not get relocated relative to a section.  */
@@ -599,6 +606,14 @@ extern gdb::unique_xmalloc_ptr<char> symbol_find_demangled_name
    to the symbol's language.  */
 #define SYMBOL_MATCHES_SEARCH_NAME(symbol, name)                       \
   symbol_matches_search_name ((symbol), (name))
+#ifdef PTG_PPU_GDB
+/* Macro that tests a symbol for a match against a specified name
+   string.  It tests against SYMBOL_NATURAL_NAME, and it ignores
+   whitespace and trailing parentheses.  (See strcmp_iw for details
+   about its behavior.)  */
+#define SYMBOL_MATCHES_NATURAL_NAME(symbol, name)			\
+  (strcmp_iw (symbol->natural_name (), (name)) == 0)
+#endif
 
 /* Helper for SYMBOL_MATCHES_SEARCH_NAME that works with both symbols
    and psymbols.  */
@@ -730,6 +745,14 @@ struct minimal_symbol : public general_symbol_info
      the `next' pointer for the demangled hash table.  */
 
   struct minimal_symbol *demangled_hash_next;
+
+#ifdef PTG_PPU_GDB
+  /* PPU-GDB only */
+  // TODO: remove this field after gdb can get binary with symbol address
+  // updated by driver
+
+  CORE_ADDR section_offset;
+#endif
 
   /* True if this symbol is of some data type.  */
 
@@ -1132,6 +1155,10 @@ struct symbol : public general_symbol_info, public allocate_on_obstack
       language_specific.obstack = nullptr;
       m_language = language_unknown;
       ada_mangled = 0;
+#ifdef PTG_PPU_GDB
+      ppu_host_shadow = 0;
+      ppu_host_shadow_checked = 0;
+#endif
       m_section = -1;
       /* GCC 4.8.5 (on CentOS 7) does not correctly compile class-
 	 initialization of unions, so we initialize it manually here.  */
@@ -2456,5 +2483,12 @@ private:
 extern void info_sources_worker (struct ui_out *uiout,
 				 bool group_by_objfile,
 				 const info_sources_filter &filter);
+
+#ifdef PTG_PPU_GDB
+/* Used for finding host shadow functions by linkage name */
+extern struct block_symbol ppu_lookup_symbol_in_objfile_from_linkage_name (
+  struct objfile *objfile, const char *linkage_name, enum language lang,
+  domain_enum domain);
+#endif
 
 #endif /* !defined(SYMTAB_H) */

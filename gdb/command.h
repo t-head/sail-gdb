@@ -66,6 +66,10 @@ enum command_class
   class_tui,         /* text-user-interface */
   class_user,        /* user-defined */
 
+#ifdef PTG_PPU_GDB
+  /* ppu commands */
+  class_ppu,
+#endif
   /* Used for "show" commands that have no corresponding "set" command.  */
   no_set_class
 };
@@ -346,6 +350,28 @@ struct setting
     return old_value != this->get<T> ();
   }
 
+#ifdef PTG_PPU_GDB
+  template<typename T>
+  void set_effective_value_getter (typename setting_func_types<T>::get getter)
+  {
+    gdb_assert (var_type_uses<T> (m_var_type));
+    m_effective_getter = reinterpret_cast<erased_func> (getter);
+  }
+
+  template<typename T>
+  gdb::optional<T> effective_value () const
+  {
+    if (m_effective_getter == nullptr)
+      return {};
+
+    gdb_assert (var_type_uses<T> (m_var_type));
+    auto getter =
+      reinterpret_cast<typename setting_func_types<T>::get>
+	(m_effective_getter);
+    return getter ();
+  }
+
+#endif
 private:
   /* The type of the variable M_VAR is pointing to, or that M_GETTER / M_SETTER
      get or set.  */
@@ -362,6 +388,11 @@ private:
 
   /* Pointer to a user provided setter.  */
   erased_func m_setter = nullptr;
+#ifdef PTG_PPU_GDB
+
+  /* Pointer to a user provided effective value getter.  */
+  erased_func m_effective_getter = nullptr;
+#endif
 };
 
 /* This structure records one command'd definition.  */

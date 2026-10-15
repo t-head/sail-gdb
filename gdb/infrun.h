@@ -139,8 +139,16 @@ extern void set_last_target_status (process_stratum_target *target, ptid_t ptid,
    target_wait().  */
 extern void nullify_last_target_wait_ptid ();
 
+#ifdef PTG_PPU_GDB
+/* Stop all threads of all targets.  Only returns after everything is halted.
+
+   Upon return, all targets in `target_ops::prevent_new_threads (true)`
+   state.  */
+extern void stop_all_threads (const char *reason);
+#else
 /* Stop all threads.  Only returns after everything is halted.  */
 extern void stop_all_threads (void);
+#endif
 
 extern void prepare_for_detach (void);
 
@@ -372,5 +380,23 @@ private:
   bool m_prev_enable_commit_resumed;
 };
 
+#ifdef PTG_PPU_GDB
+/* True if lane divergence debugging support is enabled.  Controlled
+   with "maint set lane-divergence".  */
+extern bool maint_lane_divergence_support;
+
+/* last warp exit, we will clean step_over_info, then host can continue
+   to execute. */
+void
+ppu_clear_step_over_info ();
+
+/* print PPUFocus for MI*/
+extern void ppu_print_message_focus (bool switching);
+
+/* step over exception */
+extern void ppu_step_over_exception (int &step);
+
+extern void ppu_autostep_print_exception ();
+#endif
 
 #endif /* INFRUN_H */

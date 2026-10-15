@@ -496,6 +496,9 @@ enum elf_target_id
 {
   AARCH64_ELF_DATA = 1,
   ALPHA_ELF_DATA,
+#ifdef PTG_PPU_GDB
+  PPU_ELF_DATA,
+#endif
   ARC_ELF_DATA,
   ARM_ELF_DATA,
   AVR_ELF_DATA,

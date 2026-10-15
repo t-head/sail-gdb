@@ -57,12 +57,21 @@ public:
   struct gdbarch *arch ()
   { return m_gdbarch; }
 
+#ifdef PTG_PPU_GDB
+  struct ui_file *stream ()
+  { return (struct ui_file *) m_di.stream; }
+
+protected:
+  gdb_disassembler (struct gdbarch *gdbarch, struct ui_file *file,
+		    di_read_memory_ftype func);
+#else
 protected:
   gdb_disassembler (struct gdbarch *gdbarch, struct ui_file *file,
 		    di_read_memory_ftype func);
 
   struct ui_file *stream ()
   { return (struct ui_file *) m_di.stream; }
+#endif
 
 private:
   struct gdbarch *m_gdbarch;

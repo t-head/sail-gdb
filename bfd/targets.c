@@ -680,6 +680,9 @@ extern const bfd_target aarch64_elf64_le_vec;
 extern const bfd_target aarch64_elf64_le_cloudabi_vec;
 extern const bfd_target aarch64_mach_o_vec;
 extern const bfd_target aarch64_pei_vec;
+#ifdef PTG_PPU_GDB
+extern const bfd_target ppu_elf64_le_vec;
+#endif
 extern const bfd_target alpha_ecoff_le_vec;
 extern const bfd_target alpha_elf64_vec;
 extern const bfd_target alpha_elf64_fbsd_vec;
@@ -995,6 +998,12 @@ static const bfd_target * const _bfd_target_vector[] =
 	&aarch64_elf64_le_cloudabi_vec,
 	&aarch64_mach_o_vec,
 	&aarch64_pei_vec,
+#endif
+
+#ifdef PTG_PPU_GDB
+#ifdef BFD64
+	&ppu_elf64_le_vec,
+#endif
 #endif
 
 #ifdef BFD64

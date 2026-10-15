@@ -1072,7 +1072,6 @@ symbol_file_add_with_addrs (bfd *abfd, const char *name,
   if (mainline)
     flags |= OBJF_MAINLINE;
   objfile = objfile::make (abfd, name, flags, parent);
-
   /* We either created a new mapped symbol table, mapped an existing
      symbol table file which has not had initial symbol reading
      performed, or need to read an unmapped symbol table.  */
@@ -1085,6 +1084,12 @@ symbol_file_add_with_addrs (bfd *abfd, const char *name,
 			 styled_string (file_name_style.style (), name));
     }
   syms_from_objfile (objfile, addrs, add_flags);
+
+#ifdef PTG_PPU_GDB
+  if (startswith (name, "memory://")) {
+    ppu_update_device_elf_msg (objfile);
+  }
+#endif
 
   /* We now have at least a partial symbol table.  Check to see if the
      user requested that all symbols be read on initial access via either

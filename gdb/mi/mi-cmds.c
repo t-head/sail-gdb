@@ -43,6 +43,9 @@ static struct mi_cmd mi_cmds[] =
 
   DEF_MI_CMD_MI ("ada-task-info", mi_cmd_ada_task_info),
   DEF_MI_CMD_MI ("add-inferior", mi_cmd_add_inferior),
+#ifdef PTG_PPU_GDB
+  DEF_MI_CMD_CLI ("agent-info", "info agents", 1),
+#endif
   DEF_MI_CMD_CLI_1 ("break-after", "ignore", 1,
 		    &mi_suppress_notification.breakpoint),
   DEF_MI_CMD_MI_1 ("break-condition", mi_cmd_break_condition,
@@ -96,6 +99,9 @@ static struct mi_cmd mi_cmds[] =
 		   &mi_suppress_notification.memory),
   DEF_MI_CMD_MI ("data-write-register-values",
 		 mi_cmd_data_write_register_values),
+#ifdef PTG_PPU_GDB
+  DEF_MI_CMD_CLI ("dispatch-info", "info dispatches -full", 1),
+#endif
   DEF_MI_CMD_MI ("enable-timings", mi_cmd_enable_timings),
   DEF_MI_CMD_MI ("enable-pretty-printing", mi_cmd_enable_pretty_printing),
   DEF_MI_CMD_MI ("enable-frame-filters", mi_cmd_enable_frame_filters),
@@ -141,6 +147,9 @@ static struct mi_cmd mi_cmds[] =
   DEF_MI_CMD_MI ("list-features", mi_cmd_list_features),
   DEF_MI_CMD_MI ("list-target-features", mi_cmd_list_target_features),
   DEF_MI_CMD_MI ("list-thread-groups", mi_cmd_list_thread_groups),
+#ifdef PTG_PPU_GDB
+  DEF_MI_CMD_CLI ("queue-info", "info queues", 1),
+#endif
   DEF_MI_CMD_MI ("remove-inferior", mi_cmd_remove_inferior),
   DEF_MI_CMD_MI ("stack-info-depth", mi_cmd_stack_info_depth),
   DEF_MI_CMD_MI ("stack-info-frame", mi_cmd_stack_info_frame),
@@ -198,6 +207,20 @@ static struct mi_cmd mi_cmds[] =
   DEF_MI_CMD_MI ("var-show-attributes", mi_cmd_var_show_attributes),
   DEF_MI_CMD_MI ("var-show-format", mi_cmd_var_show_format),
   DEF_MI_CMD_MI ("var-update", mi_cmd_var_update),
+#ifdef PTG_PPU_GDB
+  DEF_MI_CMD_MI ("ppu-info-devices", mi_cmd_ppu_info_devices),
+  DEF_MI_CMD_MI ("ppu-info-cus", mi_cmd_ppu_info_cus),
+  DEF_MI_CMD_MI ("ppu-info-warps", mi_cmd_ppu_info_warps),
+  DEF_MI_CMD_MI ("ppu-info-lanes", mi_cmd_ppu_info_lanes),
+  DEF_MI_CMD_MI ("ppu-info-kernels", mi_cmd_ppu_info_kernels),
+  DEF_MI_CMD_MI ("ppu-info-blocks", mi_cmd_ppu_info_blocks),
+  DEF_MI_CMD_MI ("ppu-info-threads", mi_cmd_ppu_info_threads),
+  // DEF_MI_CMD_MI ("ppu-info-tsm", mi_cmd_ppu_info_tsm),
+  // DEF_MI_CMD_MI ("ppu-info-launch-trace", mi_cmd_ppu_info_launch_trace),
+  // DEF_MI_CMD_MI ("ppu-info-contexts",  mi_cmd_ppu_info_contexts),
+  DEF_MI_CMD_MI ("ppu-focus-query", mi_cmd_ppu_focus_query),
+  DEF_MI_CMD_MI ("ppu-focus-switch", mi_cmd_ppu_focus_switch),
+#endif
   { NULL, }
 };
 

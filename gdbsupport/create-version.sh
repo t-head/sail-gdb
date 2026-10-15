@@ -27,14 +27,19 @@ host_alias="$2"
 target_alias="$3"
 output="$4"
 
-rm -f version.c-tmp "$output" version.tmp
+rm -f version.c-tmp "$output" version.tmp version.tmp1
 date=$(sed -n -e 's/^.* BFD_VERSION_DATE \(.*\)$/\1/p' "$srcdir/../bfd/version.h")
 sed -e "s/DATE/$date/" < "$srcdir/version.in" > version.tmp
+ppu_gdb_version=$(date +%Y%m%d)
+ppu_gdb_version=$(sed -e "s/\.DATE/-$ppu_gdb_version/" < "$srcdir/version.in")
+commit_id=$(git rev-parse --short HEAD)
+echo "$ppu_gdb_version" | sed -e "s/git/$commit_id-git/" > version.tmp1
 {
     echo '#include "gdbsupport/version.h"'
     echo 'const char version[] = "'"$(sed q version.tmp)"'";'
     echo 'const char host_name[] = "'"$host_alias"'";'
     echo 'const char target_name[] = "'"$target_alias"'";'
+    echo 'const char ppu_gdb_version[] = "'"$(sed q version.tmp1)"'";'
 } >> version.c-tmp
 mv version.c-tmp "$output"
-rm -f version.tmp
+rm -f version.tmp version.tmp1

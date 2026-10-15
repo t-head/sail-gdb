@@ -35,7 +35,9 @@
 #include "gdbsupport/refcounted-object.h"
 #include "gdbsupport/safe-iterator.h"
 #include "cli/cli-script.h"
-
+#ifdef PTG_PPU_GDB
+#include "gdbarch.h"
+#endif
 struct block;
 struct gdbpy_breakpoint_object;
 struct gdbscm_breakpoint_object;
@@ -147,7 +149,7 @@ enum bptype
        dynamic libraries.  */
     bp_shlib_event,
 
-    /* Some multi-threaded systems can arrange for a location in the 
+    /* Some multi-threaded systems can arrange for a location in the
        inferior to be executed when certain thread-related events occur
        (such as thread creation or thread death).
 
@@ -156,14 +158,18 @@ enum bptype
        lists etc.  */
 
     bp_thread_event,
-
+#ifdef PTG_PPU_GDB
+    /* PPU - autostep */
+    /* This is for single-step points (autostep). */
+    bp_ppu_autostep,
+#endif
     /* On the same principal, an overlay manager can arrange to call a
        magic location in the inferior whenever there is an interesting
        change in overlay status.  GDB can update its overlay tables
-       and fiddle with breakpoints in overlays when this breakpoint 
+       and fiddle with breakpoints in overlays when this breakpoint
        is hit.  */
 
-    bp_overlay_event, 
+    bp_overlay_event,
 
     /* Master copies of longjmp breakpoints.  These are always installed
        as soon as an objfile containing longjmp is loaded, but they are
@@ -232,7 +238,7 @@ enum enable_state
 enum bpdisp
   {
     disp_del,			/* Delete it */
-    disp_del_at_next_stop,	/* Delete at next stop, 
+    disp_del_at_next_stop,	/* Delete at next stop,
 				   whether hit or not */
     disp_disable,		/* Disable it */
     disp_donttouch		/* Leave it alone */
@@ -388,7 +394,7 @@ public:
 
   /* Is this particular location enabled.  */
   bool enabled = false;
-  
+
   /* Is this particular location disabled because the condition
      expression is invalid at this location.  For a location to be
      reported as enabled, the ENABLED field above has to be true *and*
@@ -510,6 +516,15 @@ public:
 
   /* The objfile the symbol or minimal symbol were found in.  */
   const struct objfile *objfile = NULL;
+#ifdef PTG_PPU_GDB
+  bool ppu_bp_pending = false;
+  /* PPU - device breakpoints */
+  /* Once the location has been resolved to a PPU address, remember that.
+     Used to avoid disabling the breakpoint when the ELF image
+     of the device kernel/function is not available upon re-setting the
+     breakpoint. */
+  bool ppu_breakpoint = false;
+#endif
 };
 
 /* A policy class for bp_location reference counting.  */
@@ -685,7 +700,14 @@ struct breakpoint_ops
    thread 1", which needs outputting before any breakpoint-type
    specific extra command necessary for B's recreation.  */
 extern void print_recreate_thread (struct breakpoint *b, struct ui_file *fp);
-
+#ifdef PTG_PPU_GDB
+/* PPU - autostep */
+enum ppu_autostep_length_type_t
+{
+  ppu_autostep_insts,
+  ppu_autostep_lines
+};
+#endif
 enum watchpoint_triggered
 {
   /* This watchpoint definitely did not trigger.  */
@@ -696,7 +718,7 @@ enum watchpoint_triggered
   watch_triggered_unknown,
 
   /* This hardware watchpoint definitely did trigger.  */
-  watch_triggered_yes  
+  watch_triggered_yes
 };
 
 /* Some targets (e.g., embedded PowerPC) need two debug registers to set
@@ -825,6 +847,29 @@ struct breakpoint
 
   /* Same as py_bp_object, but for Scheme.  */
   gdbscm_breakpoint_object *scm_bp_object = NULL;
+#ifdef PTG_PPU_GDB
+  /* Breakpoint must be set for step insn temporarily.  */
+  int temporarily = 0;
+
+  /* PPU - breakpoints */
+  /* Indicates that a breakpoint has or had a device location and should
+     not be disabled when all locations are removed (eg. when ELF image
+     gets unloaded).  */
+  bool ppu_breakpoint = false;
+
+  bool ppu_remove_duplicate_locations = false;
+
+  /* PPU - breakpoints */
+  /* Nonzero if the break command is set with an explicit device address */
+  /* Such breakpoint will be disabled on the next run */
+  char ppu_explicit_device_address = 0;
+
+  /* PPU - autostep */
+  /* The length of the autostep */
+  unsigned int ppu_autostep_length = 0;
+  /* The type of length for the autostep, such as lines or instructions */
+  enum ppu_autostep_length_type_t ppu_autostep_length_type = ppu_autostep_insts;
+#endif
 };
 
 /* An instance of this type is used to represent a watchpoint.  */
@@ -1189,6 +1234,13 @@ struct bpstat
     /* Tell bpstat_print and print_bp_stop_message how to print stuff
        associated with this element of the bpstat chain.  */
     enum bp_print_how print_it;
+#ifdef PTG_PPU_GDB
+    /* Which SIMD lanes where active when the breakpoint was hit.  If
+       the breakpoint is conditional, then this is further restricted
+       to which lanes the breakpoint conditional evaluated true
+       for.  */
+    simd_lanes_mask_t simd_lane_mask;
+#endif
   };
 
 enum inf_context
@@ -1296,7 +1348,9 @@ extern void set_ignore_count (int, int, int);
 extern void breakpoint_init_inferior (enum inf_context);
 
 extern void breakpoint_auto_delete (bpstat *);
-
+#ifdef PTG_PPU_GDB
+using walk_bp_location_callback = gdb::function_view<void(bp_location *)>;
+#endif
 /* Return the chain of command lines to execute when this breakpoint
    is hit.  */
 extern struct command_line *breakpoint_commands (struct breakpoint *b);
@@ -1542,7 +1596,7 @@ extern void disable_breakpoint (struct breakpoint *);
 
 extern void enable_breakpoint (struct breakpoint *);
 
-extern void breakpoint_set_commands (struct breakpoint *b, 
+extern void breakpoint_set_commands (struct breakpoint *b,
 				     counted_command_line &&commands);
 
 extern void breakpoint_set_silent (struct breakpoint *b, int silent);
@@ -1553,7 +1607,11 @@ extern void breakpoint_set_task (struct breakpoint *b, int task);
 
 /* Clear the "inserted" flag in all breakpoints.  */
 extern void mark_breakpoints_out (void);
-
+#ifdef PTG_PPU_GDB
+struct bp_location *
+ppu_add_location_to_breakpoint (struct breakpoint *,
+			    const struct symtab_and_line *);
+#endif
 extern struct breakpoint *create_jit_event_breakpoint (struct gdbarch *,
 						       CORE_ADDR);
 
@@ -1783,5 +1841,29 @@ extern bool fix_multi_location_breakpoint_output_globally;
 extern void catch_exception_event (enum exception_event_kind ex_event,
 				   const char *regex, bool tempflag,
 				   int from_tty);
+#ifdef PTG_PPU_GDB
+/* Return true if BPT is of any hardware watchpoint kind.  */
 
+bool is_hardware_watchpoint (const struct breakpoint *bpt);
+
+/* ppu - auto breakpoints */
+extern void ppu_update_global_location_list (unsigned);
+extern struct breakpoint *
+create_internal_momentary_breakpoint (struct gdbarch *, CORE_ADDR);
+
+extern void ppu_resolve_breakpoints (struct objfile *obj);
+
+extern struct gdbarch *ppu_get_gdbarch (void);
+extern bool ppu_is_device_code_address (CORE_ADDR addr);
+extern bool ppu_is_host_code_address (CORE_ADDR addr);
+extern bool ppu_find_pc_from_address_string (struct objfile *objfile,
+					     char *func_name,
+					     CORE_ADDR *func_addr);
+
+/* PPU - autostep */
+struct breakpoint *ppu_find_autostep_by_addr (CORE_ADDR address);
+
+void ppu_insert_breakpoints();
+void ppu_remove_breakpoints();
+#endif
 #endif /* !defined (BREAKPOINT_H) */

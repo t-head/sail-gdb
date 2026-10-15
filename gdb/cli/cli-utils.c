@@ -21,6 +21,9 @@
 #include "cli/cli-utils.h"
 #include "value.h"
 
+#ifdef PTG_PPU_GDB
+#include <algorithm>
+#endif
 #include <ctype.h>
 
 /* See documentation in cli-utils.h.  */
@@ -358,8 +361,10 @@ number_is_in_list (const char *list, int number)
     {
       int gotnum = parser.get_number ();
 
+#ifndef PTG_PPU_GDB
       if (gotnum == 0)
 	error (_("Arguments must be numbers or '$' variables."));
+#endif
       if (gotnum == number)
 	return 1;
     }
@@ -439,3 +444,60 @@ validate_flags_qcs (const char *which_command, qcs_flags *flags)
     error (_("%s: -c and -s are mutually exclusive"), which_command);
 }
 
+#ifdef PTG_PPU_GDB
+/* See documentation in cli-utils.h.  */
+
+std::string
+make_ranges_from_sorted_vector (const std::vector<int> &numbers)
+{
+  gdb_assert (std::is_sorted (numbers.begin (), numbers.end ()));
+  std::string result;
+
+  if (numbers.empty ())
+    return result;
+
+  std::vector<int>::const_iterator start = numbers.begin ();
+  result = std::to_string(*start);
+
+  int previous_value = *start;
+  bool has_brackets = false;
+
+  for (auto it = start + 1; it != numbers.end(); it++)
+    {
+      if ((previous_value + 1) < *it)
+        {
+	  /* The current range ends.  */
+	  has_brackets = true;
+
+	  if (*start != previous_value)
+	    {
+	      /* The previous value is the end of the current
+		 range.  */
+	      result += "-" + std::to_string (previous_value);
+	    }
+	  else
+	    {
+	      /* The range consists of only the starting number, which
+		 is already included in the result.  */
+	    }
+
+	  /* The current value is the beginning of a new range.  */
+          start = it;
+          result += " " + std::to_string (*start);
+        }
+      previous_value = *it;
+    }
+
+  if (*start != previous_value)
+    {
+      /* Close the last range.  */
+      result += "-" + std::to_string (previous_value);
+      has_brackets = true;
+    }
+
+  if (has_brackets)
+    result = "[" + result + "]";
+
+  return result;
+}
+#endif

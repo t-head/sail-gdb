@@ -454,6 +454,17 @@ M;struct type *;register_type;int reg_nr;reg_nr
 # should match the address at which the breakpoint was set in the dummy
 # frame.
 m;struct frame_id;dummy_id;struct frame_info *this_frame;this_frame;;default_dummy_id;;0
+
+# Return the active SIMD lanes mask for a thread TP.
+M;simd_lanes_mask_t;active_lanes_mask;thread_info *tp;tp
+
+# Return the number of lanes supported by the thread.
+m;int;supported_lanes_count;thread_info *tp;tp;;default_supported_lanes_count;;0
+
+# Return the number of lanes used by the thread, accounting for
+# partial work-groups.  Defaults to the number of supported lanes.
+m;int;used_lanes_count;thread_info *tp;tp;;gdbarch_supported_lanes_count;;0
+
 # Implement DUMMY_ID and PUSH_DUMMY_CALL, then delete
 # deprecated_fp_regnum.
 v;int;deprecated_fp_regnum;;;-1;-1;;0
@@ -494,7 +505,30 @@ m;struct value *;value_from_register;struct type *type, int regnum, struct frame
 #
 m;CORE_ADDR;pointer_to_address;struct type *type, const gdb_byte *buf;type, buf;;unsigned_pointer_to_address;;0
 m;void;address_to_pointer;struct type *type, gdb_byte *buf, CORE_ADDR addr;type, buf, addr;;unsigned_address_to_pointer;;0
-M;CORE_ADDR;integer_to_address;struct type *type, const gdb_byte *buf;type, buf
+M;CORE_ADDR;integer_to_address;struct type *type, const gdb_byte *buf, arch_addr_space_id address_space_id;type, buf, address_space_id
+
+# Return a list of supported address spaces.
+M;gdb::array_view<const arch_addr_space>;address_spaces;void;
+
+# Extracts address space from core address.
+# TODO: This hook is a quick fix until a proper address space support
+#       is added and should not be pushed upstream.
+f;arch_addr_space_id;address_space_id_from_core_address;CORE_ADDR address;address;;;default_address_space_id_from_core_address
+
+# Extracts segment address from core address.
+# TODO: This hook is a quick fix until a proper address space support
+#       is added and should not be pushed upstream.
+f;CORE_ADDR;segment_address_from_core_address;CORE_ADDR address;address;;;default_segment_address_from_core_address
+
+# Converts segment address to core address.
+# TODO: This hook is a quick fix until a proper address space support
+#       is added and should not be pushed upstream.
+f;CORE_ADDR;segment_address_to_core_address;arch_addr_space_id address_space_id, CORE_ADDR address;address_space_id, address;;;default_segment_address_to_core_address
+
+# Converts DWARF address space number to address space id.
+# TODO: This hook is a quick fix until a proper address space support
+#       is added and should not be pushed upstream.
+f;arch_addr_space_id;dwarf_address_space_to_address_space_id;LONGEST dwarf_addr_space;dwarf_addr_space;;;default_dwarf_address_space_to_address_space_id
 
 # Return the return-value convention that will be used by FUNCTION
 # to return a value of type VALTYPE.  FUNCTION may be NULL in which
@@ -1300,7 +1334,6 @@ cat <<EOF
 #include "frame.h"
 #include "dis-asm.h"
 #include "gdb_obstack.h"
-#include "infrun.h"
 #include "osabi.h"
 #include "displaced-stepping.h"
 
@@ -1414,6 +1447,9 @@ using read_core_file_mappings_loop_ftype =
 			   ULONGEST file_ofs,
 			   const char *filename,
 			   const bfd_build_id *build_id)>;
+
+/* 64-bits is sufficient for all known architectures.  */
+typedef uint64_t simd_lanes_mask_t;
 EOF
 
 # function typedef's

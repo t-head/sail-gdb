@@ -80,6 +80,11 @@
 #define ELFOSABI_C6000_LINUX 65 /* Linux TMS320C6000 */
 #define ELFOSABI_ARM_FDPIC   65 /* ARM FDPIC */
 #define ELFOSABI_ARM	     97	/* ARM */
+
+#ifdef PTG_PPU_GDB
+#define ELFOSABI_PPU	     96	/* PPU */
+#endif
+
 #define ELFOSABI_STANDALONE 255	/* Standalone (embedded) application */
 
 #define EI_ABIVERSION	8	/* ABI version */
@@ -343,7 +348,13 @@
 #define EM_CEVA_X2	246	/* CEVA X2 Processor Family */
 #define EM_BPF		247	/* Linux BPF – in-kernel virtual machine.  */
 #define EM_GRAPHCORE_IPU 248	/* Graphcore Intelligent Processing Unit */
+
+#ifdef PTG_PPU_GDB
+#define EM_PPU_LEGACY 249 /* Leagacy PPU architecture */
+#define EM_PPU 270	  /* T-Head PPU architecture */
+#endif
 #define EM_IMG1		249	/* Imagination Technologies */
+
 #define EM_NFP		250	/* Netronome Flow Processor.  */
 #define EM_VE		251	/* NEC Vector Engine */
 #define EM_CSKY		252	/* C-SKY processor family.  */

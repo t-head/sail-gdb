@@ -363,8 +363,14 @@ avr_pointer_to_address (struct gdbarch *gdbarch,
 }
 
 static CORE_ADDR
+#ifdef PTG_PPU_GDB
+avr_integer_to_address (struct gdbarch *gdbarch, struct type *type,
+			const gdb_byte *buf,
+			arch_addr_space_id address_space_id)
+#else
 avr_integer_to_address (struct gdbarch *gdbarch,
 			struct type *type, const gdb_byte *buf)
+#endif
 {
   ULONGEST addr = unpack_long (type, buf);
 

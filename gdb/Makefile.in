@@ -487,6 +487,10 @@ SELFTESTS_OBS = $(patsubst %.c,%.o,$(SELFTESTS_SRCS))
 SUBDIR_TARGET_SRCS = target/waitstatus.c
 SUBDIR_TARGET_OBS = $(patsubst %.c,%.o,$(SUBDIR_TARGET_SRCS))
 
+SUBDIR_PYTHON_DYNLIB_SRCS = \
+	python/python-dynobj.c
+
+SUBDIR_PYTHON_DYNLIB_OBS = $(patsubst %.c,%.o,$(SUBDIR_PYTHON_DYNLIB_SRCS))
 
 # Opcodes currently live in one of two places.  Either they are in the
 # opcode library, typically ../opcodes, or they are in a header file
@@ -580,8 +584,8 @@ CONFIG_INSTALL = @CONFIG_INSTALL@
 CONFIG_UNINSTALL = @CONFIG_UNINSTALL@
 HAVE_NATIVE_GCORE_TARGET = @HAVE_NATIVE_GCORE_TARGET@
 
-CONFIG_SRC_SUBDIR = arch cli dwarf2 mi compile tui unittests guile python \
-	target nat
+CONFIG_SRC_SUBDIR = ppu ppu/debug-agent arch cli dwarf2 mi compile tui \
+	unittests guile python target nat
 CONFIG_DEP_SUBDIR = $(addsuffix /$(DEPDIR),$(CONFIG_SRC_SUBDIR))
 
 # -I. for config files.
@@ -592,7 +596,8 @@ CONFIG_DEP_SUBDIR = $(addsuffix /$(DEPDIR),$(CONFIG_SRC_SUBDIR))
 # your system doesn't have fcntl.h in /usr/include (which is where it
 # should be according to Posix).
 DEFS = @DEFS@
-GDB_CFLAGS = -I. -I$(srcdir) -I$(srcdir)/config \
+PLATFORM_INC = $(srcdir)/../../include
+GDB_CFLAGS = -I. -I$(srcdir) -I$(srcdir)/config -I$(PLATFORM_INC) \
 	-DLOCALEDIR="\"$(localedir)\"" $(DEFS)
 
 # MH_CFLAGS, if defined, has host-dependent CFLAGS from the config directory.
@@ -696,6 +701,19 @@ ALL_64_TARGET_OBS = \
 	alpha-netbsd-tdep.o \
 	alpha-obsd-tdep.o \
 	alpha-tdep.o \
+	ppu-linux-tdep.o \
+	ppu-tdep.o \
+	ppu/ppu-lock.o \
+	ppu-autostep.o \
+	mi-ppu.o \
+	ppu-corelow.o \
+	arch/ppu.o \
+	ppu/debug-agent/dbgapi-shim.o \
+	ppu/debug-agent/dbgapi-shim-cmds.o \
+	ppu/debug-agent/debug-agent.o \
+	ppu/debug-agent/debug-agent-session.o \
+	ppu/debug-agent/debug-agent-client.o \
+	ppu/debug-agent/debug-agent-runtime.o \
 	amd64-darwin-tdep.o \
 	amd64-dicos-tdep.o \
 	amd64-fbsd-tdep.o \
@@ -714,12 +732,14 @@ ALL_64_TARGET_OBS = \
 	ia64-tdep.o \
 	ia64-vms-tdep.o \
 	mips64-obsd-tdep.o \
+    metrohash64 \
 	sparc64-fbsd-tdep.o \
 	sparc64-linux-tdep.o \
 	sparc64-netbsd-tdep.o \
 	sparc64-obsd-tdep.o \
 	sparc64-sol2-tdep.o \
-	sparc64-tdep.o
+	sparc64-tdep.o \
+    solib-ppu.o
 
 # All other target-dependent objects files (used with --enable-targets=all).
 ALL_TARGET_OBS = \
@@ -735,6 +755,19 @@ ALL_TARGET_OBS = \
 	arch/i386.o \
 	arch/ppc-linux-common.o \
 	arch/riscv.o \
+	ppu-linux-tdep.o \
+	ppu-tdep.o \
+	ppu/ppu-lock.o \
+	ppu-autostep.o \
+	mi-ppu.o \
+	ppu-corelow.o \
+	arch/ppu.o \
+	ppu/debug-agent/dbgapi-shim.o \
+	ppu/debug-agent/dbgapi-shim-cmds.o \
+	ppu/debug-agent/debug-agent.o \
+	ppu/debug-agent/debug-agent-session.o \
+	ppu/debug-agent/debug-agent-client.o \
+	ppu/debug-agent/debug-agent-runtime.o \
 	arm-bsd-tdep.o \
 	arm-fbsd-tdep.o \
 	arm-linux-tdep.o \
@@ -790,6 +823,7 @@ ALL_TARGET_OBS = \
 	m68k-bsd-tdep.o \
 	m68k-linux-tdep.o \
 	m68k-tdep.o \
+    metrohash64 \
 	mep-tdep.o \
 	microblaze-linux-tdep.o \
 	microblaze-tdep.o \
@@ -840,6 +874,7 @@ ALL_TARGET_OBS = \
 	solib-darwin.o \
 	solib-dsbt.o \
 	solib-frv.o \
+    solib-ppu.o \
 	solib-svr4.o \
 	sparc-linux-tdep.o \
 	sparc-netbsd-tdep.o \
@@ -1246,6 +1281,17 @@ HFILES_NO_SRCDIR = \
 	amd64-nat.h \
 	amd64-ravenscar-thread.h \
 	amd64-tdep.h \
+    ppu-linux-tdep.h \
+    ppu-tdep.h \
+    ppu/debug-agent/dbgapi-shim-cmd.h \
+    ppu/debug-agent/dbgapi-debug-agent-support.h \
+    ppu/debug-agent/debug-agent.h \
+    ppu/debug-agent/debug-agent-proto.h \
+    ppu/debug-agent/debug-agent-session.h \
+    ppu/debug-agent/debug-agent-diag.h \
+    ppu/debug-agent/debug-agent-actions.def \
+    ppu/debug-agent/debug-agent-runtime.h \
+    ppu/debug-agent/ppu-ioctl.h \
 	annotate.h \
 	arc-tdep.h \
 	arch-utils.h \
@@ -1490,6 +1536,7 @@ HFILES_NO_SRCDIR = \
 	arch/aarch64.h \
 	arch/aarch64-insn.h \
 	arch/aarch64-mte-linux.h \
+	arch/ppu.h \
 	arch/arc.h \
 	arch/arm.h \
 	arch/i386.h \
@@ -2141,6 +2188,8 @@ ALLDEPFILES = \
 	aarch64-ravenscar-thread.c \
 	aarch64-tdep.c \
 	aix-thread.c \
+    ppu-linux-tdep.c \
+    ppu-tdep.c \
 	alpha-bsd-nat.c \
 	alpha-bsd-tdep.c \
 	alpha-linux-nat.c \
@@ -2306,6 +2355,13 @@ ALLDEPFILES = \
 	sh-tdep.c \
 	sol2-tdep.c \
 	solib-aix.c \
+    solib-ppu.c \
+	ppu/debug-agent/dbgapi-shim.c \
+	ppu/debug-agent/dbgapi-shim-cmds.c \
+	ppu/debug-agent/debug-agent.c \
+	ppu/debug-agent/debug-agent-session.c \
+	ppu/debug-agent/debug-agent-client.c \
+	ppu/debug-agent/debug-agent-runtime.c \
 	solib-svr4.c \
 	sparc-linux-nat.c \
 	sparc-linux-tdep.c \

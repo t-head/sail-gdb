@@ -678,6 +678,10 @@ extern struct value *value_field_bitfield (struct type *type, int fieldno,
 					   const struct value *val);
 
 extern void pack_long (gdb_byte *buf, struct type *type, LONGEST num);
+#ifdef PTG_PPU_GDB
+extern void pack_unsigned_long (gdb_byte *buf, struct type *type,
+				ULONGEST num);
+#endif
 
 extern struct value *value_from_longest (struct type *type, LONGEST num);
 extern struct value *value_from_ulongest (struct type *type, ULONGEST num);
@@ -738,7 +742,11 @@ extern struct value *allocate_value (struct type *type);
 extern struct value *allocate_value_lazy (struct type *type);
 extern void value_contents_copy (struct value *dst, LONGEST dst_offset,
 				 struct value *src, LONGEST src_offset,
+#ifdef PTG_PPU_GDB
+				 LONGEST src_bit_offset, LONGEST length);
+#else
 				 LONGEST length);
+#endif
 
 extern struct value *allocate_repeat_value (struct type *type, int count);
 

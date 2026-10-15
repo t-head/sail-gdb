@@ -21,6 +21,9 @@
 #define VALPRINT_H
 
 #include "cli/cli-option.h"
+#ifdef PTG_PPU_GDB
+#include "gdbtypes.h"
+#endif
 
 /* This is used to pass formatting options to various value-printing
    functions.  */
@@ -256,6 +259,10 @@ struct format_data
     char format;
     char size;
     bool print_tags;
+#ifdef PTG_PPU_GDB
+    /* PPU - memory segments */
+    enum type_instance_flag_value segment_type;
+#endif
 
     /* True if the value should be printed raw -- that is, bypassing
        python-based formatters.  */

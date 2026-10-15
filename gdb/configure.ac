@@ -281,6 +281,20 @@ if test "x$targ_defvec" != x; then
     [Define to BFD's default target vector. ])
 fi
 
+# Enable PPU-GDB
+AC_ARG_ENABLE(ppu,
+AS_HELP_STRING([--disable-ppu], [disable PPU support (ppu-gdb)]),
+  [case $enableval in
+    yes | no)
+      ;;
+    *)
+      AC_MSG_ERROR([bad value $enableval for --enable-ppu]) ;;
+  esac],
+  [enable_ppu=yes])
+if test x"$enable_ppu" = xyes; then
+  AC_DEFINE(PTG_PPU_GDB, 1, [Define if building ppu-gdb.])
+fi
+
 # Enable MI.
 AC_ARG_ENABLE(gdbmi,
 AS_HELP_STRING([--disable-gdbmi], [disable machine-interface (MI)]),
@@ -759,6 +773,8 @@ dnl        otherwise assume the compiler can find it with no help from us.
 dnl        Python 2.7 and 2.6 are tried in turn.
 dnl auto - Same as "yes", but if python is missing from the system,
 dnl        fall back to "no".
+dnl dyn  - Same as "yes", but don't explicitly link against libpython.
+dnl        Use a dlopen mechanism instead. Try python3 instead.
 dnl /path/to/python/exec-prefix -
 dnl        Use the python located in this directory.
 dnl        If /path/to/python/exec-prefix/bin/python exists, use it to find
@@ -843,6 +859,15 @@ else
         python_prog=missing
       fi
       ;;
+    dyn)
+      # Assume python3 is being used for dynlib
+      python_prog=python3
+      AC_PATH_PROG(python_prog_path, ${python_prog}, missing)
+      if test "${python_prog_path}" = missing; then
+        AC_MSG_WARN(unable to find python program ${python_prog})
+	python_prog=missing
+      fi
+      ;;
     *)
       # While we can't run python compiled for $host (unless host == build),
       # the user could write a script that provides the needed information,
@@ -867,19 +892,26 @@ else
 	AC_MSG_ERROR(failure running python-config --includes)
       fi
     fi
-    python_libs=`${python_prog} ${srcdir}/python/python-config.py --ldflags`
-    if test $? != 0; then
-      have_python_config=failed
-      if test "${with_python}" != auto; then
-	AC_MSG_ERROR(failure running python-config --ldflags)
+    # Skip tests for dlopen libpython - we don't need to link
+    if test "${with_python}" != dyn; then
+      python_libs=`${python_prog} ${srcdir}/python/python-config.py --ldflags`
+      if test $? != 0; then
+        have_python_config=failed
+        if test "${with_python}" != auto; then
+	  AC_MSG_ERROR(failure running python-config --ldflags)
+        fi
       fi
-    fi
-    python_prefix=`${python_prog} ${srcdir}/python/python-config.py --exec-prefix`
-    if test $? != 0; then
-      have_python_config=failed
-      if test "${with_python}" != auto; then
-	AC_MSG_ERROR(failure running python-config --exec-prefix)
+      python_prefix=`${python_prog} ${srcdir}/python/python-config.py --exec-prefix`
+      if test $? != 0; then
+        have_python_config=failed
+        if test "${with_python}" != auto; then
+	  AC_MSG_ERROR(failure running python-config --exec-prefix)
+	fi
       fi
+    else
+      # do not set for dlopen libpython
+      python_libs=
+      python_prefix=
     fi
   else
     # We do not have a python executable we can use to determine where
@@ -897,7 +929,12 @@ else
   # python in turn.
 
   have_libpython=no
-  if test "${have_python_config}" = yes; then
+  # Bypass checks if we are using dlopen libpython
+  if test "${with_python}" = dyn; then
+    # FIXME: Probably should be doing a AC_CHECK_HEADERS test here...
+    PYTHON_CPPFLAGS=${python_includes}
+    have_libpython=yes
+  elif test "${have_python_config}" = yes; then
     AC_TRY_LIBPYTHON(have_libpython,
                      ${python_includes}, ${python_libs})
   elif test "${have_python_config}" != failed; then
@@ -950,6 +987,16 @@ AC_ARG_WITH(python-libdir,
     fi
   ])
 
+dnl Use --with-python-inc to control cppflags where GDB looks for the Python
+dnl headers.
+dnl
+dnl This follows similar logic to --with-python-libdir.
+AC_ARG_WITH(python-inc,
+  AS_HELP_STRING([--with-python-inc@<:@=DIR@:>@], [CPP search flags for python's includes]),
+  [
+    PYTHON_CPPFLAGS="${with_python_inc}"
+  ],[])
+
 if test "${have_libpython}" != no; then
   AC_DEFINE(HAVE_PYTHON, 1, [Define if Python interpreter is being linked in.])
   CONFIG_OBS="$CONFIG_OBS \$(SUBDIR_PYTHON_OBS)"
@@ -962,6 +1009,13 @@ if test "${have_libpython}" != no; then
     AC_DEFINE_UNQUOTED(WITH_PYTHON_LIBDIR, "${with_python_libdir}",
 		       [Directory containing Python's standard libraries from --with-python-libdir.])
     GDB_AC_DEFINE_RELOCATABLE(PYTHON_LIBDIR, [python lib], ${with_python_libdir})
+  fi
+
+  # Check for added PPU dynlib support
+  if test "${with_python}" = dyn; then
+    AC_DEFINE(PPU_PYTHON_DYNLIB, 1, [Define if building with PPU dlopen python bindings.])
+    CONFIG_OBS="$CONFIG_OBS \$(SUBDIR_PYTHON_DYNLIB_OBS)"
+    CONFIG_SRCS="$CONFIG_SRCS \$(SUBDIR_PYTHON_DYNLIB_SRCS)"
   fi
 
   # Flags needed to compile Python code (taken from python-config --cflags).

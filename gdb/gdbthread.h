@@ -27,6 +27,9 @@ struct symtab;
 #include "frame.h"
 #include "ui-out.h"
 #include "btrace.h"
+#ifdef PTG_PPU_GDB
+#include "gdbarch.h"
+#endif
 #include "target/waitstatus.h"
 #include "cli/cli-utils.h"
 #include "gdbsupport/refcounted-object.h"
@@ -160,6 +163,10 @@ struct thread_control_state
      command.  This is used to decide whether "set scheduler-locking
      step" behaves like "on" or "off".  */
   int stepping_command = 0;
+#ifdef PTG_PPU_GDB
+
+  uint64_t ppu_step_stop_pc = 0;
+#endif
 };
 
 /* Inferior thread specific part of `struct infcall_suspend_state'.  */
@@ -535,10 +542,48 @@ private:
      call.  See `struct thread_suspend_state'.  */
   thread_suspend_state m_suspend;
 
+#ifdef PTG_PPU_GDB
+  /* Currently selected SIMD lane.
+
+     If SIMD is supported by the architecture, changing this attribute
+     switches the focus between different SIMD lanes within a thread.
+     This field is tigthly bound to the active SIMD lanes mask, which
+     indicates lanes that are currently active.
+
+     If SIMD is not supported, we pretend there's only one lane, with
+     index 0.
+
+     In thread_info, SIMD_LANE_NUM should stay non-negative.  Related
+     fields outside thread_info, such as the lane variable in
+     parse_thread_id or breakpoint::simd_lane_num could be negative,
+     with value '-1' meaning, that we do not care about SIMD lane
+     number or do not want to change the currently selected SIMD
+     lane.  */
+  int m_current_simd_lane = 0;
+
+#endif
   /* The user-given name of the thread.
 
      Nullptr if the thread does not have a user-given name.  */
   gdb::unique_xmalloc_ptr<char> m_name;
+#ifdef PTG_PPU_GDB
+
+public:
+  /* Return true if this thread has SIMD lanes.  */
+  bool has_simd_lanes ();
+
+  /* Return active lanes mask for this thread.  */
+  simd_lanes_mask_t active_simd_lanes_mask ();
+
+  /* Return the current simd lane.  */
+  int current_simd_lane ();
+
+  /* Set the current simd lane.  */
+  void set_current_simd_lane (int lane);
+
+  /* Return true if LANE is active in this thread.  */
+  bool is_simd_lane_active (int lane);
+#endif
 };
 
 using thread_info_resumed_with_pending_wait_status_node
@@ -837,6 +882,21 @@ private:
   enum language m_lang;
 };
 
+#ifdef PTG_PPU_GDB
+/* Save/restore current lane.  */
+class scoped_restore_current_simd_lane
+{
+public:
+  /* THR specifies the thread for which the current SIMD lane is
+     saved/restored.  */
+  explicit scoped_restore_current_simd_lane (thread_info *thr);
+  ~scoped_restore_current_simd_lane ();
+private:
+  thread_info_ref m_thr;
+  int m_current_simd_lane;
+};
+
+#endif
 /* Returns a pointer into the thread_info corresponding to
    INFERIOR_PTID.  INFERIOR_PTID *must* be in the thread list.  */
 extern struct thread_info* inferior_thread (void);
@@ -969,6 +1029,43 @@ extern void print_selected_thread_frame (struct ui_out *uiout,
    alive anymore.  */
 extern void thread_select (const char *tidstr, class thread_info *thr);
 
+#ifdef PTG_PPU_GDB
+/* Return the number of the first active lane in MASK or -1 if MASK is
+   0.  */
+extern int find_first_active_simd_lane (simd_lanes_mask_t mask);
+
+/* Return true if LANE is unmasked in MASK.  */
+extern bool is_simd_lane_active (simd_lanes_mask_t mask, int lane);
+
+/* Warn if the current lane is inactive.  */
+extern void warn_if_current_lane_is_inactive ();
+
+/* Execute function FUNC for all active lanes in MASK.  FUNC should
+   have the following prototype:
+
+    bool func (int lane_num, ...)
+
+   LANE_NUM is the currently iterated lane.  ARGS are passed to FUNC.
+   If FUNC returns false, the loop breaks.  */
+template<typename Func, typename... Args>
+void
+for_active_lanes (simd_lanes_mask_t mask, Func func, Args &...args)
+{
+  int lane = 0;
+
+  while (mask != 0)
+    {
+      if ((mask & 1) != 0)
+	{
+	  if (!func (lane, args...))
+	    break;
+	}
+      ++lane;
+      mask >>= 1;
+    }
+}
+
+#endif
 /* Return THREAD's name.
 
    If THREAD has a user-given name, return it.  Otherwise, query the thread's
@@ -980,6 +1077,18 @@ extern const char *thread_name (thread_info *thread);
 
 extern bool switch_to_thread_if_alive (thread_info *thr);
 
+#ifdef PTG_PPU_GDB
+/* Switch to lane LANE of thread THR and execute CMD.  If ADA_TASK is not
+   empty, it is the Ada task ID, and will be printed instead of the thread
+   information.  FLAGS.QUIET controls the printing of the thread information.
+   FLAGS.CONT and FLAGS.SILENT control how to handle errors.  Can throw an
+   exception if !FLAGS.SILENT and !FLAGS.CONT and CMD fails.  */
+
+extern void thr_lane_try_catch_cmd (bool lane_mode, thread_info *thr, int lane,
+				    gdb::optional<int> ada_task,
+				    const char *cmd, int from_tty,
+				    const qcs_flags &flags);
+#else
 /* Assuming that THR is the current thread, execute CMD.
    If ADA_TASK is not empty, it is the Ada task ID, and will
    be printed instead of the thread information.
@@ -991,5 +1100,6 @@ extern void thread_try_catch_cmd (thread_info *thr,
 				  gdb::optional<int> ada_task,
 				  const char *cmd, int from_tty,
 				  const qcs_flags &flags);
+#endif
 
 #endif /* GDBTHREAD_H */

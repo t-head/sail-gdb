@@ -117,7 +117,18 @@ inf_ptrace_target::mourn_inferior ()
      Do not check whether this succeeds though, since we may be
      dealing with a process that we attached to.  Such a process will
      only report its exit status to its original parent.  */
+#ifdef PTG_PPU_GDB
+  /* Do not block here: GDB may still have live children of its own (the
+     forked ipc-server), while the inferior's exit status was already
+     reaped by kill_wait_callback or the SIGCHLD handler.  A blocking
+     waitpid (-1) would then hang forever (e.g. on "run" restarting a
+     plain host-only inferior).  Keep the PPU behavior of reaping any
+     readily available child, but only as a best effort, matching the
+     comment above that the result is not checked.  */
+  waitpid (-1, &status, WNOHANG);
+#else
   waitpid (inferior_ptid.pid (), &status, 0);
+#endif
 
   inf_child_target::mourn_inferior ();
 }

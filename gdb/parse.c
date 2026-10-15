@@ -425,6 +425,11 @@ parse_exp_1 (const char **stringptr, CORE_ADDR pc, const struct block *block,
 			       tracker, nullptr);
 }
 
+#ifdef PTG_PPU_GDB
+extern bool
+device_memory_access_valid (CORE_ADDR addr, void *buf, size_t len);
+#endif
+
 /* As for parse_exp_1, except that if VOID_CONTEXT_P, then
    no value is expected from the expression.  */
 
@@ -498,10 +503,23 @@ parse_exp_in_context (const char **stringptr, CORE_ADDR pc,
      While we need CURRENT_LANGUAGE to be set to LANG (for lookup_symbol
      and others called from *.y) ensure CURRENT_LANGUAGE gets restored
      to the value matching SELECTED_FRAME as set by get_current_arch.  */
-
+#ifdef PTG_PPU_GDB
+  struct obj_section *section = find_pc_section (pc);
+  struct gdbarch *gdbarch = get_current_arch ();
+  uint32_t value = 0;
+  if (section && section->objfile->ppu_objfile == 1 &&
+      device_memory_access_valid (pc, &value, sizeof(value)))
+    {
+      gdbarch = ppu_get_gdbarch ();
+    }
+  parser_state ps (lang, gdbarch, expression_context_block,
+		   expression_context_pc, comma, *stringptr, cstate != nullptr,
+		   tracker, void_context_p);
+#else
   parser_state ps (lang, get_current_arch (), expression_context_block,
 		   expression_context_pc, comma, *stringptr,
 		   cstate != nullptr, tracker, void_context_p);
+#endif
 
   scoped_restore_current_language lang_saver;
   set_language (lang->la_language);

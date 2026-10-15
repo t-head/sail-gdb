@@ -354,4 +354,12 @@ extern int readnow_symbol_files;
 
 extern int readnever_symbol_files;
 
+#ifdef PTG_PPU_GDB
+/* PPU-GDB
+*  update device elf msg
+*/
+extern void
+ppu_update_device_elf_msg (struct objfile *obj);
+#endif
+
 #endif /* !defined(SYMFILE_H) */

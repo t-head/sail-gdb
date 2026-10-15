@@ -81,6 +81,15 @@
 #include "progspace-and-thread.h"
 #include "gdbsupport/array-view.h"
 #include "gdbsupport/gdb_optional.h"
+#ifdef PTG_PPU_GDB
+
+#include "ppu-autostep.h"
+/* PPU - autostep */
+// static void ppu_trace_breakpoint (const char *fmt, ...);
+static void autostep_command (const char *, int);
+static bool is_autostep (const struct breakpoint *bpt);
+static void autosteps_info (const char *, int);
+#endif
 
 /* Prototypes for local functions.  */
 
@@ -343,6 +352,23 @@ show_pending_break_support (struct ui_file *file, int from_tty,
   fprintf_filtered (file,
 		    _("Debugger's behavior regarding "
 		      "pending breakpoints is %s.\n"),
+#ifdef PTG_PPU_GDB
+		    value);
+}
+
+/* If AUTO_BOOLEAN_FALSE, gdb will not attempt to create pending breakpoints conditionals.
+   If AUTO_BOOLEAN_TRUE, gdb will automatically create pending breakpoints
+   for unrecognized breakpoint conditionals.
+   If AUTO_BOOLEAN_AUTO, gdb will query when breakpoints are unrecognized.  */
+static enum auto_boolean conditional_pending_break_support;
+static void
+show_conditional_pending_break_support (struct ui_file *file, int from_tty,
+			    struct cmd_list_element *c,
+			    const char *value)
+{
+  fprintf_filtered (file, _("\
+Conditional breakpoints will always be pending if the condition cannot be evaluated is %s.\n"),
+#endif
 		    value);
 }
 
@@ -1625,9 +1651,16 @@ is_breakpoint (const struct breakpoint *bpt)
 	  || bpt->type == bp_dprintf);
 }
 
+#ifdef PTG_PPU_GDB
+
+/* See breakpoint.h.  */
+
+bool
+#else
 /* Return true if BPT is of any hardware watchpoint kind.  */
 
 static bool
+#endif
 is_hardware_watchpoint (const struct breakpoint *bpt)
 {
   return (bpt->type == bp_hardware_watchpoint
@@ -2179,6 +2212,21 @@ unduplicated_should_be_inserted (struct bp_location *bl)
   result = should_be_inserted (bl);
   bl->duplicate = save_duplicate;
   return result;
+#ifdef PTG_PPU_GDB
+}
+
+/* PPU - autostep */
+/* Finds the autostep at a given address. Returns NULL if not found. */
+struct breakpoint *
+ppu_find_autostep_by_addr (CORE_ADDR address)
+{
+  for (bp_location *loc : all_bp_locations ())
+    {
+      if (loc->owner->type == bp_ppu_autostep && loc->address == address)
+        return loc->owner;
+    }
+  return NULL;
+#endif
 }
 
 /* Parses a conditional described by an expression COND into an
@@ -2911,6 +2959,21 @@ insert_breakpoints (void)
   update_global_location_list (UGLL_INSERT);
 }
 
+#ifdef PTG_PPU_GDB
+void
+ppu_insert_breakpoints (void)
+{
+
+  update_global_location_list (UGLL_MAY_INSERT);
+
+  /* update_global_location_list() does not insert breakpoints when
+     always_inserted_mode is not enabled.  Explicitly insert them
+     now.  */
+  if (!always_inserted_mode)
+    insert_breakpoint_locations ();
+}
+
+#endif
 /* This is used when we need to synch breakpoint conditions between GDB and the
    target.  It is the case with deleting and disabling of breakpoints when using
    always-inserted mode.  */
@@ -3100,6 +3163,22 @@ Thread-specific breakpoint %d deleted - thread %s no longer in the thread list.\
 	  /* Hide it from the user.  */
 	  b->number = 0;
        }
+#ifdef PTG_PPU_GDB
+    }
+}
+
+void
+ppu_remove_breakpoints (void)
+{
+  for (bp_location *loc : all_bp_locations ())
+    {
+      if (loc->loc_type == bp_loc_hardware_watchpoint)
+	continue;
+      if (loc->inserted)
+	{
+	  remove_breakpoint (loc);
+	}
+#endif
     }
 }
 
@@ -4259,7 +4338,12 @@ bpstat::bpstat (const bpstat &other)
     commands (other.commands),
     print (other.print),
     stop (other.stop),
+#ifdef PTG_PPU_GDB
+    print_it (other.print_it),
+    simd_lane_mask (other.simd_lane_mask)
+#else
     print_it (other.print_it)
+#endif
 {
   if (other.old_val != NULL)
     old_val = release_value (value_copy (other.old_val.get ()));
@@ -4440,6 +4524,13 @@ bpstat_do_actions_1 (bpstat **bsp)
   bs = *bsp;
 
   breakpoint_proceeded = 0;
+#ifdef PTG_PPU_GDB
+
+  /* After all actions are done, restore the original SIMD lane.  */
+  thread_info *thread = inferior_thread ();
+  scoped_restore_current_simd_lane restore_lane (thread);
+
+#endif
   for (; bs != NULL; bs = bs->next)
     {
       struct command_line *cmd = NULL;
@@ -4462,6 +4553,15 @@ bpstat_do_actions_1 (bpstat **bsp)
 	{
 	  /* The action has been already done by bpstat_stop_status.  */
 	  cmd = cmd->next;
+#ifdef PTG_PPU_GDB
+	}
+
+      if (cmd != nullptr && thread->has_simd_lanes ())
+	{
+	  /* Apply actions to the first hit lane.  */
+	  int lane = find_first_active_simd_lane (bs->simd_lane_mask);
+	  thread->set_current_simd_lane (lane);
+#endif
 	}
 
       while (cmd != NULL)
@@ -4751,7 +4851,12 @@ bpstat::bpstat (struct bp_location *bl, bpstat ***bs_link_pointer)
     commands (NULL),
     print (0),
     stop (0),
+#ifdef PTG_PPU_GDB
+    print_it (print_it_normal),
+    simd_lane_mask (0)
+#else
     print_it (print_it_normal)
+#endif
 {
   **bs_link_pointer = this;
   *bs_link_pointer = &next;
@@ -4763,7 +4868,12 @@ bpstat::bpstat ()
     commands (NULL),
     print (0),
     stop (0),
+#ifdef PTG_PPU_GDB
+    print_it (print_it_normal),
+    simd_lane_mask (0)
+#else
     print_it (print_it_normal)
+#endif
 {
 }
 
@@ -5224,6 +5334,21 @@ bpstat_check_breakpoint_conditions (bpstat *bs, thread_info *thread)
       return;
     }
 
+#ifdef PTG_PPU_GDB
+  /* Remember the SIMD mask.  */
+  bs->simd_lane_mask = thread->active_simd_lanes_mask ();
+
+  /* If we hit the breakpoint with all lanes inactive, don't stop.
+     This can happen in conditional/divergent code -- the compiler may
+     decide it's cheaper to execute a block of instructions unmasked
+     than to emit a jump over the instruction block.  */
+  if (maint_lane_divergence_support && bs->simd_lane_mask == 0)
+    {
+      bs->stop = 0;
+      return;
+    }
+
+#endif
   /* If this is a thread/task-specific breakpoint, don't waste cpu
      evaluating the condition if this isn't the specified
      thread/task.  */
@@ -5300,7 +5425,31 @@ bpstat_check_breakpoint_conditions (bpstat *bs, thread_info *thread)
 	{
 	  try
 	    {
+#ifdef PTG_PPU_GDB
+	      scoped_restore_current_simd_lane restore_lane {thread};
+	      simd_lanes_mask_t condition_mask = 0;
+
+	      /* Evaluate the condition for all SIMD lanes which might have
+		 caused the stop.  */
+	      for_active_lanes (bs->simd_lane_mask, [&] (int lane)
+		{
+		  thread->set_current_simd_lane (lane);
+		  if (breakpoint_cond_eval (cond))
+		    {
+		      /* Unmask the lane if the condition is true.  */
+		      condition_mask |= (simd_lanes_mask_t) 1 << lane;
+		    }
+
+		  return true;
+		});
+
+	      /* If at least one lane is unmasked, then the condition
+		 was held.  Update the SIMD lanes mask.  */
+	      condition_result = condition_mask != 0;
+	      bs->simd_lane_mask = condition_mask;
+#else
 	      condition_result = breakpoint_cond_eval (cond);
+#endif
 	    }
 	  catch (const gdb_exception &ex)
 	    {
@@ -5396,6 +5545,22 @@ build_bpstat_chain (const address_space *aspace, CORE_ADDR bp_addr,
 
 	      w->watchpoint_triggered = watch_triggered_yes;
 	    }
+#ifdef PTG_PPU_GDB
+	  /* PPU - autostep
+	     We are not interested in reporting a stop event for a ppu autostep
+	     breakpoint.  */
+	  if (bs->breakpoint_at && bs->breakpoint_at->type == bp_ppu_autostep)
+	    bs->stop = 0;
+	  /* Also, if we've hit a breakpoint that happened to be at the same
+	     address as an autostep breakpoint and we're currently handling
+	     this autostep region, don't stop for a regular breakpoint.
+	     This happens because, when we focus on each warp, GDB will report
+	     a breakpoint hit, and that's not how older ppu-gdb versions
+	     behaved.  It only reported the breakpoint hit once.  */
+	  if (bs->breakpoint_at->type == bp_breakpoint
+	      && ppu_get_autostep_pending () && bs->breakpoint_at->number > 0)
+	    bs->stop = 0;
+#endif
 	}
     }
 
@@ -5530,6 +5695,32 @@ bpstat_stop_status (const address_space *aspace,
   return bs_head;
 }
 
+#ifdef PTG_PPU_GDB
+extern bool debug_autostep;
+/* Breakpoint callback for handling PPU autostep details.  */
+static void
+handle_ppu_autostep_event (void)
+{
+  ptid_t ptid = inferior_ptid;
+  bool is_ppu_ptid = ptid.pid () != 1 && ptid.lwp () == 1;
+  /* If we were already autostepping, do nothing.  */
+  if (ppu_get_autostep_pending () || !is_ppu_ptid)
+    return;
+  /* We are auto-stepping now.  */
+  ppu_set_autostep_pending (true);
+  thread_info *thr = find_thread_ptid (current_inferior (), inferior_ptid);
+  gdb_assert (thr != NULL);
+  /* Initialize the autostep state.  */
+  ppu_initialize_autostep (thr->stop_pc ());
+  /* Save information about the previous operation so we can resume it when
+     we are done with autostepping.  */
+  /* Update the autostep state, like stepping range, exception state,
+     adjusting for the next step.  */
+  if (debug_infrun || debug_autostep)
+    fprintf_unfiltered (gdb_stdlog, "Autostep breakpoint hit\n");
+}
+
+#endif
 static void
 handle_jit_event (CORE_ADDR address)
 {
@@ -5603,6 +5794,12 @@ bpstat_what (bpstat *bs_head)
 	    }
 	  else
 	    this_action = BPSTAT_WHAT_SINGLE;
+#ifdef PTG_PPU_GDB
+	  break;
+	case bp_ppu_autostep: /* PPU - autostep */
+	  /* Quietly go into single step mode */
+	  this_action = BPSTAT_WHAT_SINGLE;
+#endif
 	  break;
 	case bp_watchpoint:
 	case bp_hardware_watchpoint:
@@ -5749,6 +5946,12 @@ bpstat_run_callbacks (bpstat *bs_head)
 	continue;
       switch (b->type)
 	{
+#ifdef PTG_PPU_GDB
+	case bp_ppu_autostep:
+	  /* Handle PPU autostep breakpoint hits here.  */
+	  handle_ppu_autostep_event ();
+	  break;
+#endif
 	case bp_jit_event:
 	  handle_jit_event (bs->bp_location_at->address);
 	  break;
@@ -5767,6 +5970,13 @@ bpstat_run_callbacks (bpstat *bs_head)
 bool
 bpstat_should_step ()
 {
+#ifdef PTG_PPU_GDB
+  /* If we're handling PPU autostep breakpoints, we always want to step.  */
+  ptid_t ptid = inferior_ptid;
+  bool is_ppu_ptid = ptid.pid () != 1 && ptid.lwp () == 1;
+  if (ppu_get_autostep_pending () && is_ppu_ptid)
+    return 1;
+#endif
   for (breakpoint *b : all_breakpoints ())
     if (breakpoint_enabled (b) && b->type == bp_watchpoint && b->loc != NULL)
       return true;
@@ -5951,6 +6161,17 @@ print_breakpoint_location (struct breakpoint *b,
 			   bp_location_condition_evaluator (loc));
       uiout->text (")");
     }
+#ifdef PTG_PPU_GDB
+  /* PPU - autostep */
+  if (b->type == bp_ppu_autostep)
+    {
+      uiout->text (" for ");
+      uiout->field_signed ("length", b->ppu_autostep_length);
+      uiout->text (" ");
+      uiout->field_string ("ltype", (b->ppu_autostep_length_type == ppu_autostep_insts)
+			   ? "instructions" : "lines");
+    }
+#endif
 }
 
 static const char *
@@ -5985,6 +6206,9 @@ bptype_string (enum bptype type)
     {bp_std_terminate, "std::terminate"},
     {bp_shlib_event, "shlib events"},
     {bp_thread_event, "thread events"},
+#ifdef PTG_PPU_GDB
+    {bp_ppu_autostep, "autostep"}, /* PPU - autosteps */
+#endif
     {bp_overlay_event, "overlay events"},
     {bp_longjmp_master, "longjmp master"},
     {bp_std_terminate_master, "std::terminate master"},
@@ -7039,6 +7263,9 @@ bp_location_from_bp_type (bptype type)
     case bp_gnu_ifunc_resolver:
     case bp_gnu_ifunc_resolver_return:
     case bp_dprintf:
+#ifdef PTG_PPU_GDB
+    case bp_ppu_autostep: /* PPU - autostep */
+#endif
       return bp_loc_software_breakpoint;
     case bp_hardware_breakpoint:
       return bp_loc_hardware_breakpoint;
@@ -7163,6 +7390,9 @@ set_breakpoint_location_function (struct bp_location *loc)
 
   if (loc->owner->type == bp_breakpoint
       || loc->owner->type == bp_hardware_breakpoint
+#ifdef PTG_PPU_GDB
+      || loc->owner->type == bp_ppu_autostep /* PPU - autostep */
+#endif
       || is_tracepoint (loc->owner))
     {
       const char *function_name;
@@ -7491,6 +7721,16 @@ create_thread_event_breakpoint (struct gdbarch *gdbarch, CORE_ADDR address)
   return b;
 }
 
+#ifdef PTG_PPU_GDB
+struct breakpoint *
+create_internal_momentary_breakpoint (struct gdbarch *gdbarch,
+				      CORE_ADDR address)
+{
+  return create_internal_breakpoint (gdbarch, address, bp_breakpoint,
+				     &momentary_breakpoint_ops);
+}
+
+#endif
 struct lang_and_radix
   {
     enum language lang;
@@ -7596,6 +7836,9 @@ disable_breakpoints_in_shlibs (void)
       if (((b->type == bp_breakpoint)
 	   || (b->type == bp_jit_event)
 	   || (b->type == bp_hardware_breakpoint)
+#ifdef PTG_PPU_GDB
+	   || (b->type == bp_ppu_autostep) /* PPU - autostep */
+#endif
 	   || (is_tracepoint (b)))
 	  && loc->pspace == current_program_space
 	  && !loc->shlib_disabled
@@ -7603,6 +7846,11 @@ disable_breakpoints_in_shlibs (void)
 	  )
 	{
 	  loc->shlib_disabled = 1;
+#ifdef PTG_PPU_GDB
+	  /* mark bp is pending for ppu  */
+	  if (loc->ppu_breakpoint)
+	      loc->ppu_bp_pending = 1;
+#endif
 	}
     }
 }
@@ -7625,6 +7873,9 @@ disable_breakpoints_in_unloaded_shlib (struct so_list *solib)
 	  && !loc->shlib_disabled
 	  && (((b->type == bp_breakpoint
 		|| b->type == bp_jit_event
+#ifdef PTG_PPU_GDB
+		|| b->type == bp_ppu_autostep /* PPU - autostep */
+#endif
 		|| b->type == bp_hardware_breakpoint)
 	       && (loc->loc_type == bp_loc_hardware_breakpoint
 		   || loc->loc_type == bp_loc_software_breakpoint))
@@ -7632,6 +7883,11 @@ disable_breakpoints_in_unloaded_shlib (struct so_list *solib)
 	  && solib_contains_address_p (solib, loc->address))
 	{
 	  loc->shlib_disabled = 1;
+#ifdef PTG_PPU_GDB
+	  /* mark bp is pending for ppu  */
+	  if (loc->ppu_breakpoint)
+	      loc->ppu_bp_pending = 1;
+#endif
 	  /* At this point, we cannot rely on remove_breakpoint
 	     succeeding so we must mark the breakpoint as not inserted
 	     to prevent future errors occurring in remove_breakpoints.  */
@@ -7673,9 +7929,16 @@ disable_breakpoints_in_freed_objfile (struct objfile *objfile)
      solib_unloaded observer.  We skip objfiles that are not
      OBJF_SHARED as those aren't considered dynamic objects (e.g. the
      main objfile).  */
+#ifdef PTG_PPU_GDB
+  if (objfile->ppu_objfile == 0)
+    if ((objfile->flags & OBJF_SHARED) == 0
+	|| (objfile->flags & OBJF_USERLOADED) == 0)
+      return;
+#else
   if ((objfile->flags & OBJF_SHARED) == 0
       || (objfile->flags & OBJF_USERLOADED) == 0)
     return;
+#endif
 
   for (breakpoint *b : all_breakpoints ())
     {
@@ -7691,9 +7954,15 @@ disable_breakpoints_in_freed_objfile (struct objfile *objfile)
 	  if (loc->loc_type != bp_loc_hardware_breakpoint
 	      && loc->loc_type != bp_loc_software_breakpoint)
 	    continue;
+#ifdef PTG_PPU_GDB
+	  if (objfile->ppu_objfile == 0)
+	    if (loc->shlib_disabled != 0)
+	      continue;
+#else
 
 	  if (loc->shlib_disabled != 0)
 	    continue;
+#endif
 
 	  if (objfile->pspace != loc->pspace)
 	    continue;
@@ -7705,6 +7974,11 @@ disable_breakpoints_in_freed_objfile (struct objfile *objfile)
 	  if (is_addr_in_objfile (loc_addr, objfile))
 	    {
 	      loc->shlib_disabled = 1;
+#ifdef PTG_PPU_GDB
+	      /* mark bp is pending for ppu  */
+	      if (loc->ppu_breakpoint)
+		  loc->ppu_bp_pending = 1;
+#endif
 	      /* At this point, we don't know whether the object was
 		 unmapped from the inferior or not, so leave the
 		 inserted flag alone.  We'll handle failure to
@@ -8678,6 +8952,50 @@ add_location_to_breakpoint (struct breakpoint *b,
   loc->msymbol = sal->msymbol;
   loc->objfile = sal->objfile;
 
+#ifdef PTG_PPU_GDB
+  /* PPU - breakpoints */
+  if (gdbarch_bfd_arch_info (loc->gdbarch)->arch == bfd_arch_ppu)
+    {
+      loc->ppu_breakpoint = true;
+      b->ppu_breakpoint = true;
+/* LFL - ensure that the address is relocated. We want to disable unrelocated
+ * locations. */
+#if 0
+      if (ppu_is_device_code_address (loc->address))
+	loc->enabled = false;
+#endif
+    }
+  else
+    {
+      /* Only host symbols can be host shadow functions */
+      if (sal->msymbol && sal->msymbol->ppu_host_shadow)
+	{
+	  loc->enabled = false;
+	}
+      if (sal->symbol)
+	{
+	  if (sal->symbol->ppu_host_shadow)
+	    {
+	      loc->enabled = false;
+	    }
+	  else if (!sal->symbol->ppu_host_shadow_checked)
+	    {
+	      auto shadow_minsym
+		= lookup_minimal_symbol_text (sal->symbol->linkage_name (),
+					      sal->objfile);
+	      if (shadow_minsym.minsym
+		  && shadow_minsym.minsym->ppu_host_shadow)
+		{
+		  loc->enabled = false;
+		  sal->symbol->ppu_host_shadow = 1;
+		}
+	      /* Either way, don't repeat the check. */
+	      sal->symbol->ppu_host_shadow_checked = 1;
+	    }
+	}
+    }
+
+#endif
   set_breakpoint_location_function (loc);
 
   /* While by definition, permanent breakpoints are already present in the
@@ -8898,6 +9216,14 @@ init_breakpoint_sal (struct breakpoint *b, struct gdbarch *gdbarch,
 	    }
 
 	  loc = b->loc;
+#ifdef PTG_PPU_GDB
+	  /* PPU - breakpoints */
+	  if (gdbarch_bfd_arch_info (loc->gdbarch)->arch == bfd_arch_ppu)
+	    {
+	      loc->ppu_breakpoint = true;
+	      b->ppu_breakpoint = true;
+	    }
+#endif
 	}
       else
 	{
@@ -8905,6 +9231,24 @@ init_breakpoint_sal (struct breakpoint *b, struct gdbarch *gdbarch,
 	  if ((flags & CREATE_BREAKPOINT_FLAGS_INSERTED) != 0)
 	    loc->inserted = 1;
 	}
+#ifdef PTG_PPU_GDB
+
+#if 0
+      /* PPU - breakpoints */
+      /* Mark breakpoint pending that is set with explicit device address */
+      if (sal.explicit_pc && !ppu_is_host_code_address (loc->address)
+          && !loc->ppu_breakpoint)
+	{
+	  b->ppu_explicit_device_address = 1;
+	  loc->ppu_bp_pending = true;
+	  loc->shlib_disabled = true;
+	}
+      else
+	{
+	  b->ppu_explicit_device_address = 0;
+	}
+#endif
+#endif
 
       /* Do not set breakpoint locations conditions yet.  As locations
 	 are inserted, they get sorted based on their addresses.  Let
@@ -11057,6 +11401,123 @@ awatch_command (const char *arg, int from_tty)
 }
 
 
+#ifdef PTG_PPU_GDB
+/* PPU - autostep */
+static void
+autostep_command (const char *arg0, int from_tty)
+{
+  char *arg;
+  char *break_arg;
+  int old_bp_count = breakpoint_count;
+  char *for_position, *length_position, *if_position;
+  char *break_arg_end;
+  char *typestr_start, *typestr_end;
+  int typestr_len;
+  /* Default length is 1 line */
+  enum ppu_autostep_length_type_t ltype = ppu_autostep_lines;
+  unsigned int length = 1;
+  /* Sanity check 'arg' */
+  if (!arg0)
+    error (_("Argument required (type \"help autostep\" for more info)"));
+  arg = xstrdup (arg0);
+  break_arg = arg;
+  /* Disable conditional autosteps */
+  if_position = strstr (arg, " if ");
+  if (if_position != NULL)
+    error (_("Conditional autosteps are not supported."));
+  /* Look for the "for" word */
+  for_position = strstr (arg, " for ");
+  if (for_position != NULL)
+    {
+      for_position++; /* Go to the "f" */
+    }
+  else if (strncmp (arg, "for ", 4) == 0)
+    {
+      for_position = arg;
+      break_arg = NULL; /* No break args */
+    }
+  /* Delimit args for use with breakpoint */
+  length_position = NULL;
+  if (for_position != NULL)
+    {
+      break_arg_end = for_position-1;
+      while (*break_arg_end == ' ' || *break_arg_end == '\t')
+        *(break_arg_end--) = '\0';
+      length_position = for_position+4;
+    }
+  /* Parse length */
+  if (length_position != NULL && *length_position != '\0')
+    {
+      /* Find the end of the last substring of letters */
+      typestr_end = length_position + strlen(length_position);
+      while ((*(typestr_end-1) == ' ' || *(typestr_end-1) == '\t')
+          && typestr_end>length_position)
+        typestr_end--;
+      /* Find the beginning of the last substring of letters */
+      typestr_start = typestr_end;
+      while (isalpha (*(typestr_start-1)) && typestr_start > length_position)
+        typestr_start--;
+      /* Determine if this last group is a substring of "lines" or
+         "instructions", or ignore if neither */
+      typestr_len = (int)(typestr_end - typestr_start);
+      if (typestr_len > 0)
+        {
+          if (strncmp ("lines", typestr_start, typestr_len) == 0
+              && typestr_len <= 5)
+            ltype = ppu_autostep_lines;
+          else if (strncmp ("instructions", typestr_start, typestr_len) == 0
+              && typestr_len<=12)
+            ltype = ppu_autostep_insts;
+          else
+            /* Use default ltype, typestr is just empty string */
+            typestr_start = typestr_end;
+        }
+      /* The last portion without lines/instruction specifier (if any) is the
+         length */
+      *typestr_start = '\0';
+      length = parse_and_eval_long (length_position);
+    }
+  if (length <= 0)
+    error (_("Invalid length. Must be a positive integer."));
+  /* First create breakpoint(s) */
+  break_command_1 (break_arg, 0, from_tty);
+  /* Then convert the breakpoints into autosteps.
+     All breakpoints with number greater than old_bp_count must have been
+     created by break_command_1 */
+  for (breakpoint *b : all_breakpoints ())
+    {
+      if (b->number > old_bp_count)
+        {
+          b->type = bp_ppu_autostep;
+          b->ppu_autostep_length = length;
+          b->ppu_autostep_length_type = ltype;
+        }
+    }
+  printf_filtered ("Created autostep of length %d %s\n", length,
+    ltype==ppu_autostep_insts ? "instructions" : "lines");
+  xfree (arg);
+}
+/* Return true if BPT is an autostep */
+static bool
+is_autostep (const struct breakpoint *bpt)
+{
+  return (bpt->type == bp_ppu_autostep);
+}
+static void
+autosteps_info (const char *astnum_exp, int from_tty)
+{
+  int num_printed;
+  num_printed = breakpoint_1 (astnum_exp, 0, is_autostep);
+  if (num_printed == 0)
+    {
+      if (!astnum_exp)
+	current_uiout->message ("No autosteps.\n");
+      else
+	current_uiout->message ("No autostep number %s.\n", astnum_exp);
+    }
+}
+
+#endif
 /* Data for the FSM that manages the until(location)/advance commands
    in infcmd.c.  Here because it uses the mechanisms of
    breakpoints.  */
@@ -11472,7 +11933,12 @@ clear_command (const char *arg, int from_tty)
 	{
 	  int match = 0;
 	  /* Are we going to delete b?  */
+#ifdef PTG_PPU_GDB
+	  if (b->type != bp_none && !is_watchpoint (b)
+	      && user_breakpoint_p (b))
+#else
 	  if (b->type != bp_none && !is_watchpoint (b))
+#endif
 	    {
 	      for (bp_location *loc : b->locations ())
 		{
@@ -11801,6 +12267,14 @@ update_global_location_list (enum ugll_insert_mode insert_mode)
      built bp_locations from the current state of ALL_BREAKPOINTS.  */
   std::vector<bp_location *> old_locations = std::move (bp_locations);
   bp_locations.clear ();
+#ifdef PTG_PPU_GDB
+  /* PPU - breakpoints */
+  /* Runtime breakpoints manually change the loc->address, messing the order
+     of the list. We must sort the list again before doing anything else with
+     it. */
+  std::sort (old_locations.begin (), old_locations.end (),
+	     bp_location_is_less_than);
+#endif
 
   for (breakpoint *b : all_breakpoints ())
     for (bp_location *loc : b->locations ())
@@ -12123,6 +12597,21 @@ update_global_location_list (enum ugll_insert_mode insert_mode)
 
   if (insert_mode != UGLL_DONT_INSERT)
     download_tracepoint_locations ();
+#ifdef PTG_PPU_GDB
+}
+
+struct bp_location *
+ppu_add_location_to_breakpoint (struct breakpoint *b,
+			    const struct symtab_and_line *sal)
+{
+  return add_location_to_breakpoint (b, sal);
+}
+
+void
+ppu_update_global_location_list (unsigned insert_mode)
+{
+  update_global_location_list ((enum ugll_insert_mode)insert_mode);
+#endif
 }
 
 void
@@ -12535,6 +13024,28 @@ bkpt_print_it (bpstat *bs)
   else
     uiout->message ("Breakpoint %pF, ",
 		    signed_field ("bkptno", b->number));
+#ifdef PTG_PPU_GDB
+  if (show_thread_that_caused_stop () && bs->simd_lane_mask != 0)
+    {
+      if (inferior_thread ()->has_simd_lanes ())
+	{
+	  std::vector<int> hit_lanes;
+	  for_active_lanes (bs->simd_lane_mask, [&] (int lane)
+	    {
+	      hit_lanes.push_back (lane);
+	      return true;
+	    });
+
+	  if (hit_lanes.size () > 1)
+	    uiout->text ("with lanes ");
+	  else
+	    uiout->text ("with lane ");
+
+	  uiout->text (make_ranges_from_sorted_vector (hit_lanes).c_str ());
+	  uiout->text (", ");
+	}
+    }
+#endif
 
   return PRINT_SRC_AND_LOC;
 }
@@ -13587,6 +14098,12 @@ update_breakpoint_locations (struct breakpoint *b,
 	      new_loc->cond = parse_exp_1 (&s, sal.pc,
 					   block_for_pc (sal.pc),
 					   0);
+#ifdef PTG_PPU_GDB
+	      if ((b->enable_state == bp_enabled) && new_loc->ppu_breakpoint)
+		{
+		  new_loc->enabled = 1;
+		}
+#endif
 	    }
 	  catch (const gdb_exception_error &e)
 	    {
@@ -13604,6 +14121,9 @@ update_breakpoint_locations (struct breakpoint *b,
 
   /* If possible, carry over 'disable' status from existing
      breakpoints.  */
+#ifdef PTG_PPU_GDB
+  if (!b->ppu_breakpoint)
+#endif
   {
     struct bp_location *e = existing_locations;
     /* If there are multiple breakpoints with the same function name,
@@ -13768,6 +14288,264 @@ breakpoint_re_set_default (struct breakpoint *b)
     }
 
   update_breakpoint_locations (b, filter_pspace, expanded, expanded_end);
+#ifdef PTG_PPU_GDB
+}
+
+static bool
+ppu_add_location (struct breakpoint *b, struct objfile *objfile)
+{
+  struct gdbarch *arch = NULL;
+  struct bp_location *loc = NULL;
+  struct symtab_and_line sal;
+  gdb_assert (b);
+  arch = ppu_get_gdbarch ();
+  /* skip bps that were set on the current pc when focus on host */
+  if (breakpoint_event_location_empty_p (b) != 0)
+    return false;
+  if (!b->location)
+    return false;
+
+  /* see if we can map the string to an actual address */
+  CORE_ADDR addr = 0;
+  bool found
+    = ppu_find_pc_from_address_string (objfile,
+				       (char *) event_location_to_string (
+					 b->location.get ()),
+				       &addr);
+  if (!found)
+    return false;
+  /* skip if addr ends up not being a device address */
+  if (ppu_is_host_code_address (addr))
+    return false;
+  /* slide the address past the function prolog */
+  addr = gdbarch_skip_prologue (arch, addr);
+  /* Continue if there are already breakpoint location at the given address */
+  for (loc = b->loc; loc; loc = loc->next)
+    if (loc->address == addr || loc->requested_address == addr)
+      return false;
+  /* find sal for that addr */
+  sal = find_pc_line (addr, 0);
+  /* create the new location and populate it */
+  loc = add_location_to_breakpoint (b, &sal);
+  loc->ppu_breakpoint = true;
+  b->ppu_breakpoint = true;
+  b->gdbarch = arch;
+  loc->objfile = objfile;
+  loc->address = adjust_breakpoint_address (b->gdbarch, addr, b->type);
+  if (b->cond_string)
+    {
+      const char *arg = b->cond_string.get ();
+      loc->cond = parse_exp_1 (&arg, addr, block_for_pc (addr), 0);
+      loc->cond->gdbarch = arch;
+    }
+  return true;
+}
+
+static struct bp_location *
+ppu_promote_location (struct bp_location *loc, struct objfile *objfile)
+{
+  struct gdbarch *arch = NULL;
+  CORE_ADDR addr = 0;
+  bool found = false;
+  struct breakpoint *b = NULL;
+  gdb_assert (loc);
+  b = loc->owner;
+  addr = loc->address;
+  arch = ppu_get_gdbarch ();
+  /* skip already resolved ppu breakpoints */
+  if (loc->ppu_breakpoint)
+    return NULL;
+  /* skip if breakpoint location address is NULL */
+  if (!addr)
+    return NULL;
+  /* find address is not yet on device, try to promote it */
+  if (ppu_is_host_code_address (addr))
+    {
+      /* skip bps that were set on the current pc when focus on host */
+      if (breakpoint_event_location_empty_p (b) != 0)
+	return NULL;
+      if (!b->location)
+	return NULL;
+      /* check if breakpoint was set on a symbol */
+      found
+	= ppu_find_pc_from_address_string (objfile,
+					   (char *) event_location_to_string (
+					     b->location.get ()),
+					   &addr);
+      /* Nothing to do, if symbol could not be resolved to address */
+      if (!found)
+	return NULL;
+      /* skip if address is still on the host */
+      if (ppu_is_host_code_address (addr))
+	return NULL;
+    }
+  /* Skip prologue, get the function name and adjust breakpoint address */
+  addr = gdbarch_skip_prologue (arch, addr);
+  addr = adjust_breakpoint_address (arch, addr, b->type);
+  /* Remove breakpoint from specified location if address is about to be
+   * changed */
+  if (loc->address != addr)
+    {
+      remove_breakpoint (loc);
+      /* So we re-parse the expression below */
+      loc->cond = NULL;
+    }
+  /* attach all the information required for PPU breakpoints */
+  loc->address = addr;
+  loc->ppu_breakpoint = true;
+  b->ppu_breakpoint = true;
+  b->gdbarch = arch;
+  /* Promote location if needed */
+  if (b->cond_string && !loc->cond)
+    {
+      const char *arg = b->cond_string.get ();
+      loc->cond = parse_exp_1 (&arg, addr, block_for_pc (addr), 0);
+      loc->cond->gdbarch = arch;
+    }
+  return loc;
+}
+
+/* Clean up breakpoints set on host shadow code by line number that also have
+   locations on host and device. Happens when setting a breakpoint on the
+   closing bracket of a device function. */
+static void
+ppu_clean_shadow_host_breakpoints (struct breakpoint *b,
+				   struct objfile *objfile)
+{
+  CORE_ADDR addr = 0;
+  int num_device_locations = 0;
+  int num_host_locations = 0;
+  struct bp_location *loc = NULL;
+  /* check if we have a mixed bag of host and device locations */
+  for (loc = b->loc; loc; loc = loc->next)
+    {
+      if (loc->ppu_breakpoint)
+	++num_device_locations;
+      else
+	++num_host_locations;
+    }
+  if (num_device_locations == 0 || num_host_locations == 0)
+    return;
+
+  /* check that the breakpoint is explicitly set on a line number */
+  if (ppu_find_pc_from_address_string (objfile,
+				       (char *) event_location_to_string (
+					 b->location.get ()),
+				       &addr))
+    return;
+
+  /* uninsert the existing breakpoint on the host locations */
+  for (loc = b->loc; loc; loc = loc->next)
+    {
+      if (!loc->ppu_breakpoint)
+	{
+	  loc->enabled = false;
+	}
+    }
+  update_global_location_list (UGLL_DONT_INSERT);
+}
+
+/* Return true if a location is removed, false otherwise */
+static bool
+ppu_remove_duplicate_locations (struct bp_location *promoted_loc,
+				struct breakpoint *b)
+{
+  struct bp_location *loc = NULL;
+  struct bp_location **ploc = NULL;
+  /* Check if there is another location with the same address */
+  for (loc = b->loc; loc != NULL; loc = loc->next)
+    if (loc != promoted_loc && loc->address == promoted_loc->address)
+      break;
+  if (!loc)
+    return false;
+  /* If that is the case, remove promoted location from breakpoint location
+   * chain */
+  for (ploc = &b->loc; *ploc; ploc = &(*ploc)->next)
+    if (*ploc == promoted_loc)
+      break;
+  gdb_assert (*ploc == promoted_loc);
+
+  *ploc = promoted_loc->next;
+  /* If another location type is yet not set, copy it from promoted location */
+  if (loc->objfile == NULL)
+    {
+      loc->objfile = promoted_loc->objfile;
+      loc->ppu_breakpoint = true;
+    }
+
+  promoted_loc->ppu_breakpoint = false;
+  update_global_location_list (UGLL_DONT_INSERT);
+  b->ppu_remove_duplicate_locations = true;
+  return true;
+}
+
+static void breakpoint_re_set_one (breakpoint *b);
+
+void
+ppu_resolve_breakpoints (struct objfile *obj)
+{
+  if (obj->ppu_objfile != 1)
+    return;
+
+  struct breakpoint *b = NULL;
+  struct breakpoint *tmp = NULL;
+  struct bp_location *loc = NULL;
+  struct bp_location *promoted_loc = NULL;
+  ALL_BREAKPOINTS_SAFE (b, tmp)
+  {
+    /* skip internal breakpoints */
+    if (b->number < 0)
+      continue;
+
+    /* skip watchpoints */
+    if (b->type == bp_watchpoint || b->type == bp_hardware_watchpoint
+	|| b->type == bp_read_watchpoint || b->type == bp_access_watchpoint)
+      continue;
+#if 0
+    /* make sure we already have the locations with the addresses if available
+     */
+    try
+      {
+	breakpoint_re_set_one (b);
+      }
+    catch (const gdb_exception_error &e)
+      {
+	warning ("Error while resolving breakpoint %d: ", b->number);
+      }
+#endif
+
+    /* avoid duplicate breakpoints on shadow code */
+    ppu_clean_shadow_host_breakpoints (b, obj);
+
+    /* Promote existing host breakpoints to device breakpoints if possible */
+    loc = b->loc;
+    while (loc)
+      {
+	promoted_loc = ppu_promote_location (loc, obj);
+	if (promoted_loc)
+	  {
+	    if (ppu_remove_duplicate_locations (promoted_loc, b))
+	    {
+	      /* Re-scan the breakpoint location list */
+	      loc = b->loc;
+	      continue;
+	    }
+	  }
+	loc = loc->next;
+      }
+    /* Create one or more device locations from scratch:
+	- if the breakpoint is still pending (happens when __forceinline__ is
+	  used on a device function), OR
+	- when there are more than one device location (the first is
+	  promoted, the others are created from scratch). */
+    ppu_add_location (b, obj);
+    /* restore the section (and objfile) if it has been removed after
+       unloading the ELF image for one reason or another. */
+    for (loc = b->loc; loc; loc = loc->next)
+      if (!loc->section)
+	b->loc->section = find_pc_section (loc->address);
+  }
+#endif
 }
 
 /* Default method for creating SALs from an address string.  It basically
@@ -16026,4 +16804,70 @@ This is useful for formatted output in user-defined commands."));
 					   "breakpoint");
   gdb::observers::thread_exit.attach (remove_threaded_breakpoints,
 				      "breakpoint");
+#ifdef PTG_PPU_GDB
+  /* PPU - autostep */
+  cmd_list_element *autostep_cmd
+    = add_com ("autostep", class_breakpoint, autostep_command, _ ("\
+Set an autostep for a given window.\n\
+\n\
+Usage:\n\
+autostep [LOCATION]\n\
+autostep [LOCATION] for LENGTH [lines|instructions]\n\
+\n\
+See documentation for ``break'' for valid LOCATION values.\n\
+LENGTH specifies the size of an autostep window in terms of lines or\n\
+instructions. The length type may be abbreviated, e.g. l or i.\n\
+If no length type is specified, the default is lines.\n\
+If no LENGTH is specified, the default is 1 line.\n\
+\n\
+Autostep is a tool to increase the precision of PPU exceptions to the exact\n\
+lane and instruction, when they would not have been otherwise. Whenever the\n\
+application is executing code within the window specified by the autostep,\n\
+the code is single-stepped. Single-stepping device code allows the debugger to\n\
+discover PPU exceptions as they happen and to report the exact lane where they\n\
+happen. Because single-stepping is slow, only the window specified by the user\n\
+is actually single-stepped. The rest of the code is executed normally. The\n\
+single-stepping is done without notifying the user, unless an exception or\n\
+breakpoint is hit. Autostep alleviates the user from manually single-stepping\n\
+parts of the code when searching for the precise origin of a PPU exception.\n\
+\n\
+The location of an autostep is marked by a breakpoint, so an autostep can\n\
+be manipulated like a breakpoint, using commands like disable, enable, delete,\n\
+and ignore.\n\
+\n\
+autostep can be abbreviated as astep."));
+  set_cmd_completer (autostep_cmd, location_completer);
+  add_com_alias ("astep", autostep_cmd, class_run, 1);
+  add_info ("autosteps", autosteps_info, _ ("\
+Status of autosteps, or autostep number NUMBER."));
+  c = add_cmd ("autosteps", class_alias, disable_command, _ ("\
+Disable specified autosteps.\n\
+Arguments are autostep numbers, separated by spaces.\n\
+No argument means disable all autosteps."),
+	       &disablelist);
+  deprecate_cmd (c, "disable");
+  c = add_cmd ("autosteps", class_alias, enable_command, _ ("\
+Enable specified autosteps.\n\
+Arguments are autostep numbers, separated by spaces.\n\
+No argument means enable all autosteps."),
+	       &enablelist);
+  deprecate_cmd (c, "enable");
+  add_cmd ("autosteps", class_alias, delete_command, _ ("\
+Equivalent to ``delete breakpoints''."),
+	   &deletelist);
+  add_setshow_auto_boolean_cmd ("conditional-pending", no_class,
+				&conditional_pending_break_support, _ ("\
+Set debugger's behavior regarding pending breakpoints conditionals."),
+				_ ("\
+Show debugger's behavior regarding pending breakpoints conditionals."),
+				_ ("\
+If on, an unresolved breakpoint conditional will cause gdb to create a\n\
+pending breakpoint.  If off, an unresolved breakpoint conditionals results in\n\
+an error.  If auto, an unrecognized breakpoint conditional results in a\n\
+user-query to see if a pending breakpoint should be created."),
+				NULL, show_conditional_pending_break_support,
+				&breakpoint_set_cmdlist,
+				&breakpoint_show_cmdlist);
+  conditional_pending_break_support = AUTO_BOOLEAN_AUTO;
+#endif
 }

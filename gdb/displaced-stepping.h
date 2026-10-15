@@ -25,6 +25,9 @@
 
 struct gdbarch;
 struct thread_info;
+#ifdef PTG_PPU_GDB
+struct target_ops;
+#endif
 
 /* True if we are debugging displaced stepping.  */
 
@@ -207,4 +210,16 @@ private:
   std::vector<displaced_step_buffer> m_buffers;
 };
 
+#ifdef PTG_PPU_GDB
+bool default_supports_displaced_step (target_ops *target, thread_info *thread);
+
+displaced_step_prepare_status
+  default_displaced_step_prepare (target_ops *target, thread_info *thread,
+				  CORE_ADDR &displaced_pc);
+
+displaced_step_finish_status
+  default_displaced_step_finish (target_ops *target, thread_info *thread,
+				 gdb_signal sig);
+
+#endif
 #endif /* DISPLACED_STEPPING_H */

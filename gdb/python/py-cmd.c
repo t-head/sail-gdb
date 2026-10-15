@@ -27,6 +27,15 @@
 #include "cli/cli-decode.h"
 #include "completer.h"
 #include "language.h"
+#ifdef PTG_PPU_GDB
+
+#ifdef PPU_PYTHON_DYNLIB
+/* Redefine NULL to nullptr to avoid warnings due to passing
+ * NULL to long int with the generated wrappers. */
+#undef NULL
+#define NULL nullptr
+#endif
+#endif
 
 /* Struct representing built-in completion types.  */
 struct cmdpy_completer

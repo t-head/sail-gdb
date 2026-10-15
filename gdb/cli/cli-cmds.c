@@ -1499,6 +1499,9 @@ static void
 disassemble_command (const char *arg, int from_tty)
 {
   struct gdbarch *gdbarch = get_current_arch ();
+#ifdef PTG_PPU_GDB
+  struct obj_section *section;
+#endif
   CORE_ADDR low, high;
   const general_symbol_info *symbol = nullptr;
   const char *name;
@@ -1551,6 +1554,16 @@ disassemble_command (const char *arg, int from_tty)
     }
 
   pc = value_as_address (parse_to_comma_and_eval (&p));
+#ifdef PTG_PPU_GDB
+
+  /* Get the gdbarch from the objfile, if found.  */
+  section = find_pc_overlay (pc);
+  if (section == NULL)
+    section = find_pc_section (pc);
+  if (section != NULL)
+    gdbarch = section->objfile->arch ();
+
+#endif
   if (p[0] == ',')
     ++p;
   if (p[0] == '\0')

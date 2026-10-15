@@ -1573,6 +1573,23 @@ static void process_cu_includes (dwarf2_per_objfile *per_objfile);
 
 static void check_producer (struct dwarf2_cu *cu);
 
+#ifdef PTG_PPU_GDB
+extern type_instance_flags
+ppu_address_class_type_flags (int byte_size, int dwarf2_addr_class);
+
+/* PPU - Memory Segments */
+typedef struct {
+  struct objfile *objfile;
+  struct symbol *sym;
+  type_instance_flags flags;
+} ppu_sti_t;
+static std::vector<ppu_sti_t> ppu_types_to_be_segmented;
+static void ppu_dwarf2_process_segmented_types (void);
+static void ppu_dwarf2_add_address_class (struct symbol *, struct attribute *,
+					   struct dwarf2_cu *, bool);
+static void make_segmented_type (ppu_sti_t &);
+#endif
+
 /* Various complaints about symbol reading that don't abort the process.  */
 
 static void
@@ -9503,6 +9520,10 @@ process_full_comp_unit (dwarf2_cu *cu, enum language pretend_language)
 
   per_objfile->set_symtab (cu->per_cu, cust);
 
+#ifdef PTG_PPU_GDB
+  ppu_dwarf2_process_segmented_types ();
+#endif
+
   /* Push it for inclusion processing later.  */
   per_objfile->per_bfd->just_read_cus.push_back (cu->per_cu);
 
@@ -16547,6 +16568,78 @@ quirk_ada_thick_pointer (struct die_info *die, struct dwarf2_cu *cu,
   return result;
 }
 
+#ifdef PTG_PPU_GDB
+/* PPU - Memory Segments */
+static type *
+make_segmented_type_aux (type *t, type_instance_flags flags, htab_t marked_types)
+{
+  type_instance_flags old_flags = flags;
+  /* Bail out if sym_type has already been handled. Otherwise mark it as handled
+     before processing its FIELDS. */
+  void **slot = htab_find_slot (marked_types, t, INSERT);
+  if (*slot != NULL)
+    return (type *)*slot;
+  else
+    *slot = t;
+  /* If this is a pointer type, save off the current flags. */
+  if (t->code () == TYPE_CODE_PTR)
+    {
+      flags = t->instance_flags ();
+    }
+  /* create the address class for this symbol's type. */
+  type *result = make_type_with_address_space (t, old_flags);
+  /* PPU Fix. If it's an enum type, we're done processing it. The 'type' of
+     its TYPE_FIELDS is undetermined, therefore there is no need to parse the
+     TYPE_FIELDS.  Enum types have no TARGET_TYPEs either. */
+  if (result->code () == TYPE_CODE_ENUM)
+    return result;
+  /* For arrays, segment only the index type */
+  if (result->code () == TYPE_CODE_ARRAY)
+    result->set_index_type (
+		make_segmented_type_aux (result->index_type (),
+					  old_flags, marked_types));
+  else
+    /* We need to follow this type's fields, if there are any */
+    for (auto i = 0; i < result->num_fields (); ++i)
+      {
+        result->field (i).set_type (
+		make_segmented_type_aux (result->field (i).type (),
+					  old_flags, marked_types));
+      }
+  /* We need to follow target types */
+  if (TYPE_TARGET_TYPE (result))
+    {
+      TYPE_TARGET_TYPE (result) =
+		make_segmented_type_aux (TYPE_TARGET_TYPE (result),
+                             flags, marked_types);
+    }
+  return result;
+}
+static void
+make_segmented_type (ppu_sti_t &sti)
+{
+  /* Sanity check */
+  if (!sti.objfile || !sti.sym)
+    return;
+  /* Create required hash tables */
+  htab_up copied_types (htab_create_alloc (1, htab_hash_pointer,
+			  		   htab_eq_pointer,
+					   NULL, xcalloc, xfree));
+  htab_up marked_types (htab_create_alloc (1, htab_hash_pointer,
+					   htab_eq_pointer,
+					   NULL, xcalloc, xfree));
+
+  /* First, we need to make a deep copy of the type, so it is not overwritten
+     with subsequent passes (and so this pass doesn't overwrite any previous
+     passes. */
+
+  sti.sym->type = (copy_type_recursive (sti.objfile, sti.sym->type, copied_types.get ()));
+  /* Then we mark the segment for each field of the type, marking the types that
+     have already been visited using marked_types. */
+  sti.sym->type = (make_segmented_type_aux (sti.sym->type, sti.flags, marked_types.get ()));
+}
+#endif
+
 /* Extract all information from a DW_TAG_array_type DIE and put it in
    the DIE's type field.  For now, this only handles one dimensional
    arrays.  */
@@ -21636,6 +21729,45 @@ var_decode_location (struct attribute *attr, struct symbol *sym,
     cu->has_loclist = true;
 }
 
+#ifdef PTG_PPU_GDB
+/* PPU - Memory Segments */
+/* Track the address class for all variables (not just pointers).  This will
+   be used to indicate which memory segment is associated with a given symbol. */
+static void
+ppu_dwarf2_add_address_class (struct symbol *sym, struct attribute *attr,
+			       struct dwarf2_cu *cu, bool is_variable)
+{
+  if (!attr)
+    return;
+  int addr_class = attr->as_unsigned ();
+  if (!addr_class)
+    return;
+  ppu_sti_t sti;
+  sti.objfile = cu->per_objfile->objfile;
+  sti.flags = ppu_address_class_type_flags (0 /*bogus*/, addr_class);
+  sti.sym = sym;
+  /* PPU - Managed variable */
+  // if (sti.flags == TYPE_INSTANCE_FLAG_ppu_GLOBAL && is_variable)
+  //   {
+  //     const char *name = sym->linkage_name ();
+  //     struct symtab *symtab = symbol_symtab (sym);
+  //     struct bound_minimal_symbol bmsym = lookup_minimal_symbol ( name, NULL, symtab ? symtab->objfile () : NULL);
+  //     if (bmsym.minsym && MSYMBOL_TARGET_FLAG_1(bmsym.minsym)) sti.flags = TYPE_INSTANCE_FLAG_ppu_MANAGED;
+  //   }
+  ppu_types_to_be_segmented.emplace_back (std::move (sti));
+}
+static void
+ppu_dwarf2_process_segmented_types (void)
+{
+  if (ppu_types_to_be_segmented.size () == 0) return;
+  for (auto &sti : ppu_types_to_be_segmented)
+    {
+      make_segmented_type (sti);
+    }
+  ppu_types_to_be_segmented.clear ();
+}
+#endif
+
 /* Given a pointer to a DWARF information entry, figure out if we need
    to make a symbol table entry for it, and if so, create a new entry
    and return a pointer to it.
@@ -21790,6 +21922,13 @@ new_symbol (struct die_info *die, struct type *type, struct dwarf2_cu *cu,
 	  if (SYMBOL_TYPE (sym)->code () == TYPE_CODE_VOID)
 	    SYMBOL_TYPE (sym) = objfile_type (objfile)->builtin_int;
 
+#ifdef PTG_PPU_GDB
+	  /* PPU - Memory Segments */
+	  attr = dwarf2_attr (die, DW_AT_address_class, cu);
+	  if (attr)
+	    ppu_dwarf2_add_address_class (sym, attr, cu,
+					   die->tag == DW_TAG_variable);
+#endif
 	  attr = dwarf2_attr (die, DW_AT_const_value, cu);
 	  /* In the case of DW_TAG_member, we should only be called for
 	     static const members.  */
@@ -21926,7 +22065,12 @@ new_symbol (struct die_info *die, struct type *type, struct dwarf2_cu *cu,
 	      {
 		dwarf2_const_value (attr, sym, cu);
 	      }
-
+#ifdef PTG_PPU_GDB
+	    /* PPU - Memory Segments */
+	    attr = dwarf2_attr (die, DW_AT_address_class, cu);
+	    if (attr)
+	      ppu_dwarf2_add_address_class (sym, attr, cu, false);
+#endif
 	    list_to_add = cu->list_in_scope;
 	  }
 	  break;

@@ -63,7 +63,10 @@ static struct cmd_list_element *memory_tag_list;
 /* Last specified output format.  */
 
 static char last_format = 0;
-
+#ifdef PTG_PPU_GDB
+/* Last PPU memory segment used. */
+static enum type_instance_flag_value last_segment_type = (enum type_instance_flag_value) 0;
+#endif
 /* Last specified examination size.  'b', 'h', 'w' or `q'.  */
 
 static char last_size = 'w';
@@ -188,7 +191,12 @@ static void do_one_display (struct display *);
    past the specification and past all whitespace following it.  */
 
 static struct format_data
+#ifdef PTG_PPU_GDB
+decode_format (const char **string_ptr, int oformat, int osize,
+	       enum type_instance_flag_value st)
+#else
 decode_format (const char **string_ptr, int oformat, int osize)
+#endif
 {
   struct format_data val;
   const char *p = *string_ptr;
@@ -197,6 +205,9 @@ decode_format (const char **string_ptr, int oformat, int osize)
   val.size = '?';
   val.count = 1;
   val.raw = 0;
+#ifdef PTG_PPU_GDB
+  val.segment_type = st;
+#endif
   val.print_tags = false;
 
   if (*p == '-')
@@ -742,6 +753,9 @@ void
 print_address (struct gdbarch *gdbarch,
 	       CORE_ADDR addr, struct ui_file *stream)
 {
+#ifdef PTG_PPU_GDB
+  fputs_filtered (paspace (gdbarch, addr).c_str (), stream);
+#endif
   fputs_styled (paddress (gdbarch, addr), address_style.style (), stream);
   print_address_symbolic (gdbarch, addr, stream, asm_demangle, " ");
 }
@@ -775,6 +789,9 @@ print_address_demangle (const struct value_print_options *opts,
 {
   if (opts->addressprint)
     {
+#ifdef PTG_PPU_GDB
+      fputs_filtered (paspace (gdbarch, addr).c_str (), stream);
+#endif
       fputs_styled (paddress (gdbarch, addr), address_style.style (), stream);
       print_address_symbolic (gdbarch, addr, stream, do_demangle, " ");
     }
@@ -910,7 +927,12 @@ read_memory_backward (struct gdbarch *gdbarch,
 	  if (errcode != 0)
 	    {
 	      /* The read was unsuccessful, so exit the loop.  */
+#ifdef PTG_PPU_GDB
+	      printf_filtered (_("Cannot access memory at address %s%s\n"),
+			       paspace (gdbarch, memaddr).c_str (),
+#else
 	      printf_filtered (_("Cannot access memory at address %s\n"),
+#endif
 			       paddress (gdbarch, memaddr));
 	      break;
 	    }
@@ -995,8 +1017,13 @@ find_string_backward (struct gdbarch *gdbarch,
 
 /* Examine data at address ADDR in format FMT.
    Fetch it from memory and print on gdb_stdout.  */
-
+#ifdef PTG_PPU_GDB
+void
+do_examine (struct format_data fmt, struct gdbarch *gdbarch, CORE_ADDR addr);
+void
+#else
 static void
+#endif
 do_examine (struct format_data fmt, struct gdbarch *gdbarch, CORE_ADDR addr)
 {
   char format = 0;
@@ -1067,7 +1094,11 @@ do_examine (struct format_data fmt, struct gdbarch *gdbarch, CORE_ADDR addr)
 	  val_type = builtin_type (next_gdbarch)->builtin_int8;
 	}
     }
-
+#ifdef PTG_PPU_GDB
+  /* PPU - memory segments */
+  if (fmt.segment_type)
+    val_type = make_type_with_address_space ( val_type, fmt.segment_type);
+#endif
   maxelts = 8;
   if (size == 'w')
     maxelts = 4;
@@ -1227,7 +1258,12 @@ print_command_parse_format (const char **expp, const char *cmdname,
       format_data fmt;
 
       exp++;
+#ifdef PTG_PPU_GDB
+      fmt = decode_format (&exp, last_format, 0,
+			   (enum type_instance_flag_value) 0);
+#else
       fmt = decode_format (&exp, last_format, 0);
+#endif
       validate_format (fmt, cmdname);
       last_format = fmt.format;
 
@@ -1481,7 +1517,11 @@ output_command (const char *exp, int from_tty)
   if (exp && *exp == '/')
     {
       exp++;
+#ifdef PTG_PPU_GDB
+      fmt = decode_format (&exp, 0, 0, (enum type_instance_flag_value) 0);
+#else
       fmt = decode_format (&exp, 0, 0);
+#endif
       validate_format (fmt, "output");
       format = fmt.format;
     }
@@ -1856,7 +1896,13 @@ x_command (const char *exp, int from_tty)
 {
   struct format_data fmt;
   struct value *val;
+#ifdef PTG_PPU_GDB
+  struct type *type;
 
+  // FIXME
+  // fmt.segment_type = focus_is_device()?last_segment_type:0;
+  fmt.segment_type = last_segment_type;
+#endif
   fmt.format = last_format ? last_format : 'x';
   fmt.print_tags = last_print_tags;
   fmt.size = last_size;
@@ -1871,8 +1917,11 @@ x_command (const char *exp, int from_tty)
   if (exp && *exp == '/')
     {
       const char *tmp = exp + 1;
-
+#ifdef PTG_PPU_GDB
+      fmt = decode_format (&tmp, last_format, last_size, fmt.segment_type);
+#else
       fmt = decode_format (&tmp, last_format, last_size);
+#endif
       exp = (char *) tmp;
     }
 
@@ -1898,7 +1947,19 @@ x_command (const char *exp, int from_tty)
 	next_address = value_address (val);
       else
 	next_address = value_as_address (val);
-
+#ifdef PTG_PPU_GDB
+      /* PPU - memory segments */
+      type = value_type (val);
+      if (type->code () == TYPE_CODE_PTR)
+	type = TYPE_TARGET_TYPE (type);
+      if (TYPE_ADDRESS_CLASS_ALL (type))
+	{
+	  fmt.segment_type
+	    = (enum type_instance_flag_value) type->m_instance_flags;
+	  fmt.segment_type &= TYPE_INSTANCE_FLAG_ADDRESS_CLASS_ALL;
+	  last_segment_type = fmt.segment_type;
+	}
+#endif
       next_gdbarch = expr->gdbarch;
     }
 
@@ -1975,7 +2036,11 @@ display_command (const char *arg, int from_tty)
   if (*exp == '/')
     {
       exp++;
+#ifdef PTG_PPU_GDB
+      fmt = decode_format (&exp, 0, 0, (enum type_instance_flag_value) 0);
+#else
       fmt = decode_format (&exp, 0, 0);
+#endif
       if (fmt.size && fmt.format == 0)
 	fmt.format = 'x';
       if (fmt.format == 'i' || fmt.format == 's')
@@ -1987,6 +2052,9 @@ display_command (const char *arg, int from_tty)
       fmt.size = 0;
       fmt.count = 0;
       fmt.raw = 0;
+#ifdef PTG_PPU_GDB
+      fmt.segment_type = (enum type_instance_flag_value) 0;
+#endif
     }
 
   innermost_block_tracker tracker;
@@ -3235,7 +3303,9 @@ Defaults for format and size letters are those previously used.\n\
 Default count is 1.  Default address is following last thing printed\n\
 with this command or \"print\"."));
   set_cmd_completer_handle_brkchars (c, display_and_x_command_completer);
-
+#ifdef PTG_PPU_GDB
+  c =
+#endif
   add_info ("display", info_display_command, _("\
 Expressions to display when program stops, with code numbers.\n\
 Usage: info display"));
@@ -3248,7 +3318,9 @@ No argument means cancel all automatic-display expressions.\n\
 \"delete display\" has the same effect as this command.\n\
 Do \"info display\" to see current list of code numbers."),
 	   &cmdlist);
-
+#ifdef PTG_PPU_GDB
+  add_info_alias ("disp", c, 1);
+#endif
   c = add_com ("display", class_vars, display_command, _("\
 Print value of expression EXP each time the program stops.\n\
 Usage: display[/FMT] EXP\n\
@@ -3259,7 +3331,9 @@ and examining is done as in the \"x\" command.\n\n\
 With no argument, display all currently requested auto-display expressions.\n\
 Use \"undisplay\" to cancel display requests previously made."));
   set_cmd_completer_handle_brkchars (c, display_and_x_command_completer);
-
+#ifdef PTG_PPU_GDB
+  add_com_alias ("disp", c, class_vars, 1);
+#endif
   add_cmd ("display", class_vars, enable_display_command, _("\
 Enable some expressions to be displayed when program stops.\n\
 Usage: enable display [NUM]...\n\

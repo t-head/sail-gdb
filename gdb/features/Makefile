@@ -46,6 +46,7 @@
 # List of .dat files to create in ../regformats/
 WHICH = mips-linux mips-dsp-linux \
 	mips64-linux mips64-dsp-linux \
+    ppu \
 	nios2-linux \
 	or1k-linux \
 	rs6000/powerpc-32 \
@@ -107,6 +108,7 @@ XMLTOC = \
 	mips64-linux.xml \
 	nds32.xml \
 	nios2.xml \
+	ppu.xml \
 	or1k.xml \
 	rs6000/powerpc-32.xml \
 	rs6000/powerpc-32l.xml \
@@ -175,6 +177,7 @@ arm-feature = 1
 i386-feature = 1
 riscv-feature = 1
 tic6x-feature = 1
+ppu-feature = 1
 
 all: $(OUTPUTS)
 
